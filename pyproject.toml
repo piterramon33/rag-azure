@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-azure"
+version = "0.1.0"
+description = "Question answering over your own documents with Azure AI Search (vector + hybrid) and cited answers."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+    "pypdf>=4.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# Only needed outside local mode.
+azure = [
+    "azure-search-documents>=11.5",
+    "azure-storage-blob>=12.20",
+    "azure-identity>=1.17",
+    "openai>=1.40",
+]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+    "ruff>=0.6",
+]
+
+[tool.setuptools.packages.find]
+include = ["rag_azure*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+    "B008",  # FastAPI's Depends()/Header() defaults are the documented pattern
+    "B905",  # zip() over vectors whose lengths are validated on insert
+]

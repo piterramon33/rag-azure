@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.index/
+# Deployment outputs and local parameter files may hold keys
+infra/*.parameters.local.json
+infra/main.json
+.deploy/

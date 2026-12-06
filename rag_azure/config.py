@@ -1,0 +1,84 @@
+"""Settings, read from the environment (a .env file is loaded if present).
+
+Two independent switches decide where things run:
+
+    MODEL_PROVIDER   local | azure_openai | openrouter   (chat model)
+    SEARCH_BACKEND   memory | azure_search               (index)
+
+EMBEDDING_PROVIDER defaults to MODEL_PROVIDER but can be set on its own,
+e.g. OpenRouter for chat with local embeddings.
+"""
+import os
+from dataclasses import dataclass, field
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # python-dotenv is optional at runtime
+    pass
+
+PROVIDERS = ("local", "azure_openai", "openrouter")
+BACKENDS = ("memory", "azure_search")
+IDK = "I don't know"
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+@dataclass(frozen=True)
+class Settings:
+    model_provider: str = field(default_factory=lambda: _env("MODEL_PROVIDER", "local").lower())
+    embedding_provider: str = field(
+        default_factory=lambda: (_env("EMBEDDING_PROVIDER") or _env("MODEL_PROVIDER", "local")).lower()
+    )
+    search_backend: str = field(default_factory=lambda: _env("SEARCH_BACKEND", "memory").lower())
+
+    # Azure OpenAI
+    azure_openai_endpoint: str = field(default_factory=lambda: _env("AZURE_OPENAI_ENDPOINT"))
+    azure_openai_api_key: str = field(default_factory=lambda: _env("AZURE_OPENAI_API_KEY"))
+    azure_openai_api_version: str = field(default_factory=lambda: _env("AZURE_OPENAI_API_VERSION", "2024-10-21"))
+    azure_openai_chat_deployment: str = field(
+        default_factory=lambda: _env("AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-4o-mini")
+    )
+    azure_openai_embedding_deployment: str = field(
+        default_factory=lambda: _env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-3-small")
+    )
+
+    # OpenRouter (any OpenAI-compatible endpoint works)
+    openrouter_base_url: str = field(default_factory=lambda: _env("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"))
+    openrouter_api_key: str = field(default_factory=lambda: _env("OPENROUTER_API_KEY"))
+    openrouter_chat_model: str = field(default_factory=lambda: _env("OPENROUTER_CHAT_MODEL", "openai/gpt-4o-mini"))
+    openrouter_embedding_model: str = field(
+        default_factory=lambda: _env("OPENROUTER_EMBEDDING_MODEL", "openai/text-embedding-3-small")
+    )
+
+    # Azure AI Search
+    azure_search_endpoint: str = field(default_factory=lambda: _env("AZURE_SEARCH_ENDPOINT"))
+    azure_search_api_key: str = field(default_factory=lambda: _env("AZURE_SEARCH_API_KEY"))
+    azure_search_index: str = field(default_factory=lambda: _env("AZURE_SEARCH_INDEX", "rag-chunks"))
+
+    # In-memory index (persisted as one JSON file so the CLI and the API share it)
+    index_path: str = field(default_factory=lambda: _env("INDEX_PATH", ".index/index.json"))
+
+    # Documents: a local folder, or a blob container when DOCS_STORAGE_ACCOUNT_URL is set
+    docs_dir: str = field(default_factory=lambda: _env("DOCS_DIR", "sample_docs"))
+    docs_storage_account_url: str = field(default_factory=lambda: _env("DOCS_STORAGE_ACCOUNT_URL"))
+    docs_container: str = field(default_factory=lambda: _env("DOCS_CONTAINER", "docs"))
+
+    chunk_size: int = field(default_factory=lambda: int(_env("CHUNK_SIZE", "160")))
+    chunk_overlap: int = field(default_factory=lambda: int(_env("CHUNK_OVERLAP", "30")))
+    top_k: int = field(default_factory=lambda: int(_env("TOP_K", "5")))
+    search_mode: str = field(default_factory=lambda: _env("SEARCH_MODE", "hybrid").lower())
+
+    # If set, POST /ingest requires the header "X-Admin-Key: <value>".
+    admin_api_key: str = field(default_factory=lambda: _env("ADMIN_API_KEY"))
+
+    def __post_init__(self) -> None:
+        if self.model_provider not in PROVIDERS:
+            raise ValueError(f"MODEL_PROVIDER must be one of {PROVIDERS}, got {self.model_provider!r}")
+        if self.embedding_provider not in PROVIDERS:
+            raise ValueError(f"EMBEDDING_PROVIDER must be one of {PROVIDERS}, got {self.embedding_provider!r}")
+        if self.search_backend not in BACKENDS:
+            raise ValueError(f"SEARCH_BACKEND must be one of {BACKENDS}, got {self.search_backend!r}")
