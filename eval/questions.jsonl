@@ -1,0 +1,20 @@
+{"question": "What is the maximum storage temperature for fresh meat?", "expected": "At or below 4 °C", "source": "cold_chain_handbook.pdf", "match": "at or below 4"}
+{"question": "How often are probe thermometers calibrated?", "expected": "Once a month", "source": "cold_chain_handbook.pdf", "match": "calibrated once a month"}
+{"question": "How long can a dock door stay open during loading?", "expected": "A maximum of 10 minutes", "source": "cold_chain_handbook.pdf", "match": "maximum of 10 minutes"}
+{"question": "How much does it cost to replace a lost access card?", "expected": "15 euros", "source": "onboarding_notes.md", "match": "15 euros"}
+{"question": "What is the speed limit for forklifts inside the freezer chambers?", "expected": "5 km/h", "source": "forklift_safety.md", "match": "5 km/h"}
+{"question": "What is form QF-17 used for?", "expected": "The forklift pre-use checklist completed before the first use of each shift", "source": "forklift_safety.md", "match": "checklist on form QF-17"}
+{"question": "How long may someone work without interruption in the freezer before a warm-up break?", "expected": "45 minutes", "source": "forklift_safety.md", "match": "limited to 45 minutes"}
+{"question": "What should the operator do when alarm E-204 appears?", "expected": "Suspect a dirty or blocked condenser, do not reset the compressor more than twice, call the contractor", "source": "alarm_codes.md", "match": "E-204 Compressor high discharge pressure"}
+{"question": "What does alarm code D-315 mean?", "expected": "A chamber door has been open for more than 4 minutes", "source": "alarm_codes.md", "match": "D-315 Door open"}
+{"question": "For how many hours can the backup generator power the freezers?", "expected": "36 hours on a full tank", "source": "alarm_codes.md", "match": "36 hours"}
+{"question": "At what gas concentration is the ammonia alarm triggered?", "expected": "More than 25 ppm", "source": "alarm_codes.md", "match": "25 ppm"}
+{"question": "What is the minimum password length?", "expected": "14 characters", "source": "it_security_policy.md", "match": "14 characters"}
+{"question": "How quickly does a stolen laptop have to be reported?", "expected": "Within one hour", "source": "it_security_policy.md", "match": "within one hour"}
+{"question": "How long are the database backups kept?", "expected": "35 days", "source": "it_security_policy.md", "match": "35 days"}
+{"question": "How many days of paid holiday does a full-time employee get per year?", "expected": "25 working days", "source": "leave_and_absence.md", "match": "25 working days"}
+{"question": "What is the overtime pay rate on Sundays?", "expected": "150 percent of the hourly rate", "source": "leave_and_absence.md", "match": "150 percent"}
+{"question": "When does a sick employee need a doctor's note?", "expected": "For an absence longer than three calendar days", "source": "leave_and_absence.md", "match": "medical certificate is required"}
+{"question": "Above what temperature are chilled deliveries rejected?", "expected": "Warmer than 7 degrees", "source": "transport_and_deliveries.md", "match": "warmer than 7 degrees"}
+{"question": "How much is charged for a missing Euro pallet?", "expected": "12 euros per pallet", "source": "transport_and_deliveries.md", "match": "12 euros per pallet"}
+{"question": "What is the order deadline for next-day dispatch?", "expected": "14:00", "source": "customer_service_terms.md", "match": "accepted until 14:00"}
