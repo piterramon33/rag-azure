@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    env:
+      # Everything runs in local mode: no secrets, no network calls to model or search APIs.
+      MODEL_PROVIDER: local
+      SEARCH_BACKEND: memory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[azure,dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest -q
+      - name: Retrieval evaluation (local mode)
+        run: python eval/run_eval.py --repeats 3
+
+  infra:
+    name: Bicep, PowerShell and Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem scripts -Filter *.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host "$($file.Name): $_" }; $failed = $true }
+            if ((Get-Content $file.FullName -Raw) -match '[^\x00-\x7F]') {
+              Write-Host "$($file.Name): non-ASCII character (breaks Windows PowerShell 5.1)"; $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+      - name: Build image
+        run: docker build -t rag-azure:ci .
+      - name: Smoke test the image in local mode
+        run: |
+          docker run -d --name api -p 8000:8000 rag-azure:ci
+          for i in $(seq 1 30); do curl -fs localhost:8000/health && break || sleep 1; done
+          curl -fs -X POST localhost:8000/ingest
+          curl -fs -X POST localhost:8000/query -H 'content-type: application/json' \
+            -d '{"question": "What does alarm code D-315 mean?"}' | tee /dev/stderr | grep -q 'alarm_codes.md'
