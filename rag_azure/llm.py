@@ -75,10 +75,12 @@ class ExtractiveAnswerer:
         q = set(tokenize(question)) - STOP
         best, best_score, best_n = "", 0, 1
         for n, h in enumerate(hits, 1):
-            for sent in re.split(r"(?<=[.!?])\s+|\n+", h.chunk.text):
-                score = len(q & set(tokenize(sent)))
-                if score > best_score:
-                    best, best_score, best_n = sent.strip(), score, n
+            for paragraph in re.split(r"\n\s*\n", h.chunk.text):
+                # Lines are hard-wrapped, so join them before looking for sentence ends.
+                for sent in re.split(r"(?<=[.!?])\s+", " ".join(paragraph.split())):
+                    score = len(q & set(tokenize(sent)))
+                    if score > best_score:
+                        best, best_score, best_n = sent.strip(), score, n
         # One shared word is usually noise; refuse rather than quote something unrelated.
         if best_score < min(2, len(q)):
             return IDK
