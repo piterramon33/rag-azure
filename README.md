@@ -50,9 +50,9 @@ flowchart LR
     E -.uses.-> Providers
 
     U([Client]) -->|POST /query| A[FastAPI<br/>Azure Container Apps, scale to zero]
-    A -->|1. embed question| Providers
-    A -->|2. vector / hybrid / keyword search| Index
-    A -->|3. answer from top-k with n citations| Providers
+    A -->|embed the question| Providers
+    A -->|vector, hybrid or keyword search| Index
+    A -->|answer from the top-k passages, citing them| Providers
     A -->|answer + cited fragments| U
 ```
 
@@ -145,8 +145,8 @@ How to read this, honestly:
 
 - **These numbers come from local mode**: lexical hash embeddings and a brute-force in-memory
   index. They were produced by the script above on a laptop, not by Azure AI Search, and the
-  latency has no network in it. Against Azure AI Search expect tens of milliseconds per query,
-  dominated by the round trip and by the embedding call. Run the same script with
+  latency has no network in it. Against Azure AI Search the latency will be
+  dominated by the network round trip and by the embedding call. Run the same script with
   `SEARCH_BACKEND=azure_search` to measure your own deployment (that makes billable calls).
 - **Hybrid beats vector-only at rank 1** (90% vs 70%). In four questions the right chunk was
   second for the vector query and BM25 pulled it to first (for example "How much is charged for a
@@ -196,6 +196,9 @@ written for Windows PowerShell 5.1 and also run on PowerShell 7.
 ```powershell
 .\scripts\deploy.ps1
 ```
+
+If script execution is blocked on your machine, run it as
+`powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1`.
 
 That creates the resource group `rg-rag-azure` in `westeurope`, deploys `infra/main.bicep`,
 builds the image in the cloud (`az acr build`, no local Docker needed), creates the Container App,
@@ -299,7 +302,7 @@ sample_docs/            fictional documents used by the demo and the evaluation
 ## Limitations and next steps
 
 - The local embedder is lexical. A small ONNX sentence model would make local mode semantic at the cost of a download.
-- No reranker: Azure AI Search's semantic ranker is not available on the free tier.
+- No reranker: Azure AI Search's semantic ranker is not used here.
 - One index, rebuilt in full on every ingestion. Incremental updates would need per-document deletes.
 - The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.
 

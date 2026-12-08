@@ -172,6 +172,7 @@ if ($Image -eq "") {
         "--registry", $acrName,
         "--image", "rag-azure:$tag",
         "--file", (Join-Path $RepoRoot "Dockerfile"),
+        "--no-logs",
         "--only-show-errors",
         $RepoRoot
     ) | Out-Null
