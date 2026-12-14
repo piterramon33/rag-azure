@@ -61,7 +61,7 @@ Two independent switches decide where things run:
 | Variable | Values | What it changes |
 |---|---|---|
 | `MODEL_PROVIDER` | `local`, `azure_openai`, `openrouter` | Who writes the answer |
-| `EMBEDDING_PROVIDER` | same, defaults to `MODEL_PROVIDER` | Who embeds text |
+| `EMBEDDING_PROVIDER` | same, plus `fastembed`; defaults to `MODEL_PROVIDER` | Who embeds text |
 | `SEARCH_BACKEND` | `memory`, `azure_search` | Where chunks are indexed |
 | `SEARCH_MODE` | `hybrid`, `vector`, `keyword` | Default retrieval mode (also per request) |
 
@@ -88,6 +88,21 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/query -ContentType app
 ```
 
 With no `.env` file the defaults are `MODEL_PROVIDER=local` and `SEARCH_BACKEND=memory`.
+
+### Free semantic embeddings
+
+The default local embedder is lexical: it cannot tell that "doctor's note" means
+"medical certificate". For a free embedder that can, install the `semantic` extra and
+switch to [fastembed](https://github.com/qdrant/fastembed), which runs
+`BAAI/bge-small-en-v1.5` (384 dimensions) on the CPU with ONNX Runtime:
+
+```powershell
+pip install -e ".[semantic]"
+$env:EMBEDDING_PROVIDER = "fastembed"
+python -m rag_azure.ingest              # the first run downloads the model (about 70 MB)
+```
+
+It is optional so that the default install, the tests and CI stay download-free.
 Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_azure.ingest path\to\folder`.
 `sample_docs/` holds eight fictional documents so everything works out of the box.
 
@@ -121,46 +136,71 @@ has no embedding model, set `EMBEDDING_PROVIDER=local` (or `azure_openai`) and k
 
 ## Evaluation: vector vs hybrid
 
-`eval/questions.jsonl` has 20 questions over the sample documents, each with the expected
-answer, the file it lives in and a pattern that identifies the passage. A question is a
-**hit at k** when one of the top-k chunks comes from the right file and contains that passage.
-No LLM is involved, so the numbers isolate the retriever.
+Two question sets over the sample documents. Each question has the expected answer, the file
+it lives in and a pattern that identifies the passage:
+
+- `eval/questions.jsonl`: 20 questions, mostly worded like the documents.
+- `eval/paraphrases.jsonl`: 6 questions that avoid the documents' own words
+  ("thumb drive" for "USB stick", "temporary staff" for "agency workers").
+
+A question is a **hit at k** when one of the top-k chunks comes from the right file and
+contains that passage. No LLM is involved, so the numbers isolate the retriever.
 
 ```powershell
-python eval/run_eval.py                  # print the table
-python eval/run_eval.py --write-readme   # also refresh the table below
+python eval/run_eval.py                                              # lexical embedder only
+python eval/run_eval.py --embedders local,fastembed                  # needs the semantic extra
+python eval/run_eval.py --embedders local,fastembed --write-readme   # refresh the tables below
 ```
 
 <!-- eval:start -->
-_20 questions over 30 chunks. Setup: `local` embeddings, `memory` index, 20 timed runs per question._
+**Main set** (20 questions)
 
-| Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
-|---|---|---|---|---|---|---|
-| Vector only | 70% | 90% | 100% | 0.825 | 6.97 ms | 11.16 ms |
-| Hybrid (vector + BM25, RRF) | 90% | 95% | 100% | 0.927 | 6.56 ms | 8.84 ms |
-| Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 0.35 ms | 0.51 ms |
+| Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
+|---|---|---|---|---|---|---|---|
+| local hash | Vector only | 70% | 90% | 100% | 0.825 | 19.50 ms | 42.61 ms |
+| local hash | Hybrid (vector + BM25, RRF) | 90% | 95% | 100% | 0.927 | 19.02 ms | 76.25 ms |
+| fastembed bge-small | Vector only | 75% | 90% | 90% | 0.817 | 68.03 ms | 179.47 ms |
+| fastembed bge-small | Hybrid (vector + BM25, RRF) | 80% | 95% | 100% | 0.879 | 114.02 ms | 375.38 ms |
+| none | Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 1.28 ms | 5.33 ms |
+
+**Paraphrase set: questions that avoid the documents' wording** (6 questions)
+
+| Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
+|---|---|---|---|---|---|---|---|
+| local hash | Vector only | 17% | 17% | 33% | 0.208 | 19.53 ms | 54.05 ms |
+| local hash | Hybrid (vector + BM25, RRF) | 17% | 50% | 67% | 0.339 | 17.03 ms | 35.29 ms |
+| fastembed bge-small | Vector only | 67% | 83% | 100% | 0.764 | 113.97 ms | 337.53 ms |
+| fastembed bge-small | Hybrid (vector + BM25, RRF) | 67% | 67% | 67% | 0.667 | 127.54 ms | 236.14 ms |
+| none | Keyword only (BM25) | 17% | 67% | 67% | 0.361 | 2.21 ms | 14.27 ms |
+
+_30 chunks, `memory` index, 20 timed runs per question and mode. Latency includes embedding the question._
 <!-- eval:end -->
 
 How to read this, honestly:
 
-- **These numbers come from local mode**: lexical hash embeddings and a brute-force in-memory
-  index. They were produced by the script above on a laptop, not by Azure AI Search, and the
-  latency has no network in it. Against Azure AI Search the latency will be
-  dominated by the network round trip and by the embedding call. Run the same script with
+- **These numbers come from the local, in-memory index**, produced by the script above on a
+  laptop, not by Azure AI Search. The latency has no network in it; against Azure AI Search it
+  will be dominated by the round trip and by the embedding call. Run the script with
   `SEARCH_BACKEND=azure_search` to measure your own deployment (that makes billable calls).
-- **Hybrid beats vector-only at rank 1** (90% vs 70%). In four questions the right chunk was
-  second for the vector query and BM25 pulled it to first (for example "How much is charged for a
-  missing Euro pallet?"). Both find the answer within the top 5 for every question.
-- **Keyword-only reaches the same totals as hybrid, on different questions.** BM25 alone ranks the
-  `E-204` alarm first, where hybrid has it third because the vector side votes for other chunks.
-  Hybrid ranks "When does a sick employee need a doctor's note?" first, where BM25 alone has it
-  third. The local embedder is itself lexical, so fusion has less to add than it would with a
-  semantic model.
-- **The hardest question is a paraphrase.** "Above what temperature are chilled deliveries
-  rejected?" (the document says "refused") lands at rank 4 or 5 in every mode. That is the kind
-  of miss a semantic embedder is for.
-- The set is small (20 questions, 30 chunks): treat it as a regression check for the pipeline,
-  not as a benchmark.
+- **No configuration wins everywhere.** Each one fails on a different kind of question.
+- **Paraphrases need a semantic embedder.** On the paraphrase set, fastembed with vector search
+  finds the answer in the top 5 for all six questions, against two out of six for the lexical
+  hash embedder. "Can temporary staff operate the high-lift trucks?" only works when the model
+  knows that temporary staff are agency workers.
+- **Hybrid search can hurt paraphrases.** With fastembed, hybrid drops two paraphrase answers
+  out of the top 5 that vector search had found. BM25 finds nothing useful for those questions,
+  so Reciprocal Rank Fusion promotes chunks that merely share a word with the question.
+- **Exact identifiers need BM25.** On the main set, whose questions mostly reuse the documents'
+  wording, fastembed with vector search alone misses "What is form QF-17 used for?" and the
+  lost access card question entirely. Hybrid recovers both. With the lexical hash embedder,
+  hybrid lifts Hit@1 from 70% to 90%.
+- **The semantic model costs latency, and the latency columns are noisy.** Embedding the
+  question with fastembed on a laptop CPU made queries several times slower than with the hash
+  embedder. Across three runs of the same code the mean latencies moved by a factor of 2 to 4
+  (fastembed vector search measured between about 30 and 120 ms), while every hit rate stayed
+  identical. Read the latency columns as orders of magnitude, not as exact figures.
+- The sets are small (26 questions, 30 chunks): treat them as a regression check for the
+  pipeline, not as a benchmark. Differences of one question move a rate by 5 to 17 points.
 
 ## Design decisions
 
@@ -180,8 +220,11 @@ How to read this, honestly:
   Chunks never cross a PDF page, so a citation always points at one page.
 - **The index dimension follows the embedder.** The vector field is created at ingestion time with
   the length of the first embedding, so switching models needs no schema edit, only a re-ingest.
-- **No tokenizer, no numpy.** Chunk sizes use the 0.75 words-per-token rule of thumb. The image
-  stays small and cold starts after scale-to-zero stay short.
+- **No tokenizer, no numpy in the default install.** Chunk sizes use the 0.75 words-per-token
+  rule of thumb. The image stays small and cold starts after scale-to-zero stay short.
+- **The semantic model is opt-in.** fastembed brings ONNX Runtime and a model download, so it
+  lives in the `semantic` extra. It is left out of the container image too: a download on every
+  cold start would undo the point of scaling to zero.
 - **Keyless where Azure allows it cheaply.** The app pulls its image and reads blobs with a
   user-assigned managed identity. The search admin key and model keys are Container App secrets,
   injected by Bicep and never written to outputs or to the repository.
@@ -287,13 +330,13 @@ builds the Docker image and smoke-tests it.
 ```text
 rag_azure/
   load.py, chunk.py     document loading and chunking (from rag-over-your-docs)
-  embeddings.py         local hash embedder, OpenAI-compatible embedder
+  embeddings.py         local hash, fastembed and OpenAI-compatible embedders
   llm.py                prompt with [n] citations, chat and extractive answerers
   index/                memory.py (cosine + BM25 + RRF), azure_search.py
   pipeline.py           ingest() and query()
   api.py                FastAPI app
   evaluation.py         hit@k, MRR, latency
-eval/                   20 questions and the comparison script
+eval/                   20 + 6 questions and the comparison script
 infra/main.bicep        AI Search, Storage, Container Apps, optional registry
 scripts/                deploy.ps1, destroy.ps1
 sample_docs/            fictional documents used by the demo and the evaluation
@@ -301,7 +344,9 @@ sample_docs/            fictional documents used by the demo and the evaluation
 
 ## Limitations and next steps
 
-- The local embedder is lexical. A small ONNX sentence model would make local mode semantic at the cost of a download.
+- The default local embedder is lexical; the semantic one (fastembed) is opt-in and not in the container image.
+- Hybrid search fuses rankings with fixed weights. Weighting the vector side up, or choosing
+  the mode per question, would avoid the paraphrase losses shown in the evaluation.
 - No reranker: Azure AI Search's semantic ranker is not used here.
 - One index, rebuilt in full on every ingestion. Incremental updates would need per-document deletes.
 - The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.
