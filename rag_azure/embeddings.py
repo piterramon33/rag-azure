@@ -1,14 +1,16 @@
 """Turn text into vectors.
 
-Three interchangeable embedders, picked by EMBEDDING_PROVIDER:
+Four interchangeable embedders, picked by EMBEDDING_PROVIDER:
 
     local         hashed character n-grams, pure Python, no download, no cost
+    fastembed     a small semantic ONNX model on the CPU (pip install ".[semantic]")
     azure_openai  an Azure OpenAI embedding deployment
     openrouter    any OpenAI-compatible /embeddings endpoint
 
 The local embedder is lexical, not semantic: it matches spelling variants
 ("calibrate" / "calibration") but knows nothing about synonyms. It exists so
-the whole system runs and is testable without an account.
+the whole system runs and is testable without an account or a download.
+fastembed is the free option that understands paraphrases.
 """
 import math
 import re
@@ -27,7 +29,11 @@ BATCH = 64
 
 
 class Embedder(Protocol):
-    def embed(self, texts: list[str]) -> list[list[float]]: ...
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed passages (chunks) for the index."""
+
+    def embed_query(self, text: str) -> list[float]:
+        """Embed a search query. Asymmetric models encode queries differently from passages."""
 
 
 def tokenize(text: str) -> list[str]:
@@ -70,6 +76,9 @@ class LocalEmbedder:
     def embed(self, texts: list[str]) -> list[list[float]]:
         return [self._one(t) for t in texts]
 
+    def embed_query(self, text: str) -> list[float]:
+        return self._one(text)
+
 
 class OpenAIEmbedder:
     """Works for Azure OpenAI and OpenRouter: both expose the OpenAI embeddings API."""
@@ -85,11 +94,40 @@ class OpenAIEmbedder:
             out.extend(item.embedding for item in sorted(resp.data, key=lambda d: d.index))
         return out
 
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed([text])[0]
+
+
+class FastEmbedEmbedder:
+    """Semantic embeddings on the CPU with fastembed (ONNX runtime, no PyTorch).
+
+    The default model, BAAI/bge-small-en-v1.5, has 384 dimensions and is downloaded
+    once (about 70 MB) into FASTEMBED_CACHE_DIR or fastembed's default cache.
+    BGE models are asymmetric: queries go through query_embed, chunks through passage_embed.
+    """
+
+    def __init__(self, model_name: str, cache_dir: str = "", model=None):
+        if model is None:
+            try:
+                from fastembed import TextEmbedding
+            except ImportError as exc:
+                raise RuntimeError('EMBEDDING_PROVIDER=fastembed needs: pip install -e ".[semantic]"') from exc
+            model = TextEmbedding(model_name=model_name, cache_dir=cache_dir or None)
+        self._model = model
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [[float(x) for x in v] for v in self._model.passage_embed(texts)]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [float(x) for x in next(iter(self._model.query_embed([text])))]
+
 
 def make_embedder(settings: Settings) -> Embedder:
     provider = settings.embedding_provider
     if provider == "local":
         return LocalEmbedder()
+    if provider == "fastembed":
+        return FastEmbedEmbedder(settings.fastembed_model, settings.fastembed_cache_dir)
     from .llm import make_client
 
     if provider == "azure_openai":

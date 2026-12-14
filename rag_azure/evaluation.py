@@ -73,17 +73,21 @@ def evaluate_mode(pipeline: RagPipeline, cases: list[Case], mode: str, repeats: 
     )
 
 
-def to_markdown(results: list[ModeResult], n_cases: int, n_chunks: int, setup: str) -> str:
-    labels = {"vector": "Vector only", "hybrid": "Hybrid (vector + BM25, RRF)", "keyword": "Keyword only (BM25)"}
+MODE_LABELS = {"vector": "Vector only", "hybrid": "Hybrid (vector + BM25, RRF)", "keyword": "Keyword only (BM25)"}
+
+
+def to_markdown(rows: list[tuple[str, ModeResult]], title: str) -> str:
+    """One table; each row is (embeddings label, result). Keyword rows use no embeddings."""
     lines = [
-        f"_{n_cases} questions over {n_chunks} chunks. Setup: {setup}._",
+        title,
         "",
-        "| Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |",
-        "|---|---|---|---|---|---|---|",
+        "| Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |",
+        "|---|---|---|---|---|---|---|---|",
     ]
-    for r in results:
+    for embeddings, r in rows:
         lines.append(
-            f"| {labels.get(r.mode, r.mode)} | {r.hit_at[1]:.0%} | {r.hit_at[3]:.0%} | {r.hit_at[5]:.0%} "
+            f"| {embeddings} | {MODE_LABELS.get(r.mode, r.mode)} "
+            f"| {r.hit_at[1]:.0%} | {r.hit_at[3]:.0%} | {r.hit_at[5]:.0%} "
             f"| {r.mrr:.3f} | {r.mean_ms:.2f} ms | {r.p95_ms:.2f} ms |"
         )
     return "\n".join(lines)

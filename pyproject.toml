@@ -25,6 +25,10 @@ azure = [
     "azure-identity>=1.17",
     "openai>=1.40",
 ]
+# Free semantic embeddings on the CPU (EMBEDDING_PROVIDER=fastembed).
+semantic = [
+    "fastembed>=0.4",
+]
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",

@@ -122,7 +122,7 @@ def test_out_of_range_citations_are_dropped():
             return "Sure [1] and also [9]."
 
     p = RagPipeline(Settings(), index=small_index(), answerer=Liar())
-    p.embedder = type("E", (), {"embed": lambda self, texts: [[1.0, 0.0] for _ in texts]})()
+    p.embedder = type("E", (), {"embed_query": lambda self, text: [1.0, 0.0]})()
     a = p.query("compressor")
     assert [c.n for c in a.citations] == [1]
     assert not a.grounded
@@ -154,16 +154,21 @@ def test_extractive_answerer_refuses_on_a_single_stray_word():
 # -- evaluation ----------------------------------------------------------------
 
 
-def test_question_set_has_20_cases_pointing_at_real_documents():
-    cases = load_cases(ROOT / "eval" / "questions.jsonl")
-    assert len(cases) == 20
+QUESTION_FILES = {"questions.jsonl": 20, "paraphrases.jsonl": 6}
+
+
+@pytest.mark.parametrize("filename, size", QUESTION_FILES.items())
+def test_question_sets_point_at_real_documents(filename, size):
+    cases = load_cases(ROOT / "eval" / filename)
+    assert len(cases) == size
     assert {c.source for c in cases} <= {p.name for p in SAMPLE_DOCS.iterdir()}
 
 
-def test_every_gold_passage_exists_in_the_corpus(pipeline):
+@pytest.mark.parametrize("filename", QUESTION_FILES)
+def test_every_gold_passage_exists_in_the_corpus(pipeline, filename):
     """Guards the eval itself: a typo in `match` would silently count as a retrieval miss."""
     everything = pipeline.index.search("", [0.0] * 1024, k=10_000, mode="vector")
-    for case in load_cases(ROOT / "eval" / "questions.jsonl"):
+    for case in load_cases(ROOT / "eval" / filename):
         assert first_hit_rank(case, everything), case.question
 
 
@@ -181,7 +186,9 @@ def test_evaluate_mode_reports_rates_and_latency(pipeline):
     assert 0.5 <= r.hit_at[1] <= r.hit_at[3] <= r.hit_at[5] <= 1.0
     assert r.hit_at[1] <= r.mrr <= r.hit_at[5]
     assert 0 < r.mean_ms and r.mean_ms <= r.p95_ms * 20
-    assert "| Hybrid" in to_markdown([r], len(cases), pipeline.index.count(), "test")
+    table = to_markdown([("local hash", r)], "**Main set**")
+    assert table.startswith("**Main set**")
+    assert "| local hash | Hybrid (vector + BM25, RRF) | " in table
 
 
 def test_write_into_readme_replaces_only_the_marked_block(tmp_path):

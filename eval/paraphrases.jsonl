@@ -1,0 +1,6 @@
+{"question": "After a tummy bug, how soon can I work with food again?", "expected": "48 hours after the last symptoms", "source": "leave_and_absence.md", "match": "48 hours after the last symptoms"}
+{"question": "Who do I ring when the fridge machinery breaks down?", "expected": "The refrigeration contractor, Borealis Service, on 0800 555 0142", "source": "alarm_codes.md", "match": "Borealis Service"}
+{"question": "Can temporary staff operate the high-lift trucks?", "expected": "No, agency workers are never allowed to drive reach trucks", "source": "forklift_safety.md", "match": "Agency workers are never allowed"}
+{"question": "How much money can I get to pay for a training course?", "expected": "A study allowance of up to 600 euros per year", "source": "leave_and_absence.md", "match": "600 euros per year"}
+{"question": "What happens if a client has not paid us for two months?", "expected": "Goods may be retained while invoices are more than 60 days overdue", "source": "customer_service_terms.md", "match": "60 days overdue"}
+{"question": "Can I use my own thumb drive on an office PC?", "expected": "No, personal USB sticks must not be plugged into company computers", "source": "it_security_policy.md", "match": "Personal USB sticks"}

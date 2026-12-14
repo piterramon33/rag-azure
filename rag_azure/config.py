@@ -6,7 +6,8 @@ Two independent switches decide where things run:
     SEARCH_BACKEND   memory | azure_search               (index)
 
 EMBEDDING_PROVIDER defaults to MODEL_PROVIDER but can be set on its own,
-e.g. OpenRouter for chat with local embeddings.
+e.g. OpenRouter for chat with local embeddings. It also accepts `fastembed`:
+a small semantic model that runs on the CPU, free, after a one-time download.
 """
 import os
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ except ImportError:  # python-dotenv is optional at runtime
     pass
 
 PROVIDERS = ("local", "azure_openai", "openrouter")
+EMBEDDING_PROVIDERS = (*PROVIDERS, "fastembed")
 BACKENDS = ("memory", "azure_search")
 IDK = "I don't know"
 
@@ -54,6 +56,10 @@ class Settings:
         default_factory=lambda: _env("OPENROUTER_EMBEDDING_MODEL", "openai/text-embedding-3-small")
     )
 
+    # fastembed (EMBEDDING_PROVIDER=fastembed): ONNX model, downloaded once
+    fastembed_model: str = field(default_factory=lambda: _env("FASTEMBED_MODEL", "BAAI/bge-small-en-v1.5"))
+    fastembed_cache_dir: str = field(default_factory=lambda: _env("FASTEMBED_CACHE_DIR"))
+
     # Azure AI Search
     azure_search_endpoint: str = field(default_factory=lambda: _env("AZURE_SEARCH_ENDPOINT"))
     azure_search_api_key: str = field(default_factory=lambda: _env("AZURE_SEARCH_API_KEY"))
@@ -78,7 +84,9 @@ class Settings:
     def __post_init__(self) -> None:
         if self.model_provider not in PROVIDERS:
             raise ValueError(f"MODEL_PROVIDER must be one of {PROVIDERS}, got {self.model_provider!r}")
-        if self.embedding_provider not in PROVIDERS:
-            raise ValueError(f"EMBEDDING_PROVIDER must be one of {PROVIDERS}, got {self.embedding_provider!r}")
+        if self.embedding_provider not in EMBEDDING_PROVIDERS:
+            raise ValueError(
+                f"EMBEDDING_PROVIDER must be one of {EMBEDDING_PROVIDERS}, got {self.embedding_provider!r}"
+            )
         if self.search_backend not in BACKENDS:
             raise ValueError(f"SEARCH_BACKEND must be one of {BACKENDS}, got {self.search_backend!r}")
