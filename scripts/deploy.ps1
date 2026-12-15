@@ -84,6 +84,27 @@ if (-not (Test-Path $DocsPath)) { throw "Documents folder not found: $DocsPath" 
 $account = Invoke-Az @("account", "show", "--output", "json") | ConvertFrom-Json
 Write-Host "Subscription: $($account.name)"
 
+# A new subscription often has some of these providers unregistered, and the
+# deployment then fails. Registering is free and only needed once per subscription.
+$providers = @(
+    "Microsoft.Search", "Microsoft.App", "Microsoft.ContainerRegistry",
+    "Microsoft.OperationalInsights", "Microsoft.ManagedIdentity", "Microsoft.Storage"
+)
+foreach ($ns in $providers) {
+    $state = Invoke-Az @("provider", "show", "--namespace", $ns, "--query", "registrationState", "--output", "tsv")
+    if ($state.Trim() -eq "Registered") { continue }
+    Write-Host "Registering resource provider $ns ..."
+    # The REST call proved more reliable than "az provider register" on some networks.
+    $uri = "https://management.azure.com/subscriptions/$($account.id)/providers/$ns/register?api-version=2021-04-01"
+    Invoke-Az @("rest", "--method", "post", "--url", $uri, "--output", "none") | Out-Null
+    for ($i = 0; $i -lt 40; $i++) {
+        $state = Invoke-Az @("provider", "show", "--namespace", $ns, "--query", "registrationState", "--output", "tsv")
+        if ($state.Trim() -eq "Registered") { break }
+        Start-Sleep -Seconds 15
+    }
+    if ($state.Trim() -ne "Registered") { throw "Resource provider $ns is still '$state' after 10 minutes." }
+}
+
 $usesAzureOpenAi = ($ModelProvider -eq "azure_openai") -or ($EmbeddingProvider -eq "azure_openai")
 $usesOpenRouter = ($ModelProvider -eq "openrouter") -or ($EmbeddingProvider -eq "openrouter")
 

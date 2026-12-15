@@ -293,6 +293,16 @@ Things to know before you run it:
 
 - **One free search service per subscription.** If you already have one, the deployment fails;
   delete the other one or change the SKU in `infra/main.bicep` (Basic is billed).
+- **Some subscriptions allow only one Container Apps environment in total**, across all regions
+  (error `MaxNumberOfGlobalEnvironmentsInSubExceeded`). If you already run one for another
+  project, the deployment fails during validation and creates nothing. Free up that slot or ask
+  Azure support for a higher quota.
+- **Some regions refuse new customers** (error `RequestDisallowedByAzure`, "not accepting new
+  customers"), which happened with `westeurope`. Pick another region with `-Location`. If a
+  failed attempt left an empty `rg-rag-azure` in the old region, delete it first, because the
+  template deploys into the resource group's region.
+- **Resource providers are registered for you.** A new subscription often has
+  `Microsoft.Search` and others unregistered; the script registers what is missing.
 - **Role assignments need Owner or User Access Administrator** on the subscription or resource group.
 - **The first request after idle is slow** (a few seconds): that is the price of scaling to zero.
 - This deployment has not been run as part of building this repository. The Bicep file is compiled
