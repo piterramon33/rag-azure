@@ -179,9 +179,8 @@ _30 chunks, `memory` index, 20 timed runs per question and mode. Latency include
 How to read this, honestly:
 
 - **These numbers come from the local, in-memory index**, produced by the script above on a
-  laptop, not by Azure AI Search. The latency has no network in it; against Azure AI Search it
-  will be dominated by the round trip and by the embedding call. Run the script with
-  `SEARCH_BACKEND=azure_search` to measure your own deployment (that makes billable calls).
+  laptop. The latency has no network in it. For the same run against a real Azure AI Search
+  service, see the next section.
 - **No configuration wins everywhere.** Each one fails on a different kind of question.
 - **Paraphrases need a semantic embedder.** On the paraphrase set, fastembed with vector search
   finds the answer in the top 5 for all six questions, against two out of six for the lexical
@@ -201,6 +200,31 @@ How to read this, honestly:
   identical. Read the latency columns as orders of magnitude, not as exact figures.
 - The sets are small (26 questions, 30 chunks): treat them as a regression check for the
   pipeline, not as a benchmark. Differences of one question move a rate by 5 to 17 points.
+
+### Measured against a real Azure AI Search service
+
+On 2026-12-15 the same evaluation ran once against a free-tier Azure AI Search service in
+East US, queried from a laptop over the internet, and the service was then deleted. Ingestion
+ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per question and mode.
+
+| Embeddings | Search mode | Main Hit@1 | Main Hit@5 | Main MRR | Paraphrase Hit@5 | Mean latency |
+|---|---|---|---|---|---|---|
+| local hash | Vector only | 70% | 100% | 0.825 | 33% | 238 ms |
+| local hash | Hybrid (Azure RRF) | 80% | 100% | 0.885 | 50% | 229 ms |
+| fastembed bge-small | Vector only | 75% | 90% | 0.817 | 100% | 318 ms |
+| fastembed bge-small | Hybrid (Azure RRF) | 75% | 100% | 0.854 | 67% | 250 ms |
+| none | Keyword only (BM25) | 85% | 100% | 0.910 | 67% | 191 ms |
+
+- **Vector search gives the same hit rates as the in-memory index** for both embedders, as
+  expected: the embeddings are identical and 30 chunks are few enough for HNSW to be exact.
+- **Keyword and hybrid rank a little lower than locally** (BM25 Hit@1 85% against 90%).
+  Azure AI Search uses its own analyzer and BM25 parameters, and fuses with its own RRF, so the
+  local index is an approximation of the service, not a copy.
+- **Latency is now the network.** Every mode costs about 200 to 300 ms per question, against
+  a few milliseconds locally; the difference between modes disappears in the round trip.
+- A `POST /query` through the API with `QUERY_API_KEY` set returned 401 without the key and a
+  grounded, cited answer with it. The Container Apps part of the deployment was not tested:
+  the subscription used had its only Container Apps environment taken (see "Deploy to Azure").
 
 ## Design decisions
 
