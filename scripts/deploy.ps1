@@ -42,6 +42,8 @@ param(
     [string]$AzureOpenAiChatDeployment = "gpt-4o-mini",
     [string]$AzureOpenAiEmbeddingDeployment = "text-embedding-3-small",
     [string]$Image = "",
+    [ValidateRange(0, 100000)]
+    [int]$QueryRateLimitPerMinute = 30,
     [string]$DocsPath = "",
     [switch]$SkipIngest
 )
@@ -97,18 +99,23 @@ if ($usesOpenRouter) {
     $openRouterKey = $env:OPENROUTER_API_KEY
 }
 
-# The admin key protects POST /ingest. It is kept in a git-ignored file so a
-# second run of this script reuses it.
+# Two generated keys: the admin key protects POST /ingest, the query key protects
+# POST /query. They are kept in git-ignored files so a second run reuses them.
 $stateDir = Join-Path $RepoRoot ".deploy"
-$keyFile = Join-Path $stateDir "$ResourceGroup.adminkey"
-if (Test-Path $keyFile) {
-    $adminKey = (Get-Content -Path $keyFile -Raw).Trim()
-}
-else {
-    $adminKey = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+
+function Get-OrCreateKey {
+    param([string]$Path)
+    if (Test-Path $Path) { return (Get-Content -Path $Path -Raw).Trim() }
+    $key = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
-    Set-Content -Path $keyFile -Value $adminKey -Encoding ascii
+    Set-Content -Path $Path -Value $key -Encoding ascii
+    return $key
 }
+
+$keyFile = Join-Path $stateDir "$ResourceGroup.adminkey"
+$queryKeyFile = Join-Path $stateDir "$ResourceGroup.querykey"
+$adminKey = Get-OrCreateKey -Path $keyFile
+$queryKey = Get-OrCreateKey -Path $queryKeyFile
 
 $useAcr = "true"
 if ($Image -ne "") { $useAcr = "false" }
@@ -128,6 +135,8 @@ function Get-TemplateParameters {
         azureOpenAiApiKey              = $azureOpenAiKey
         openRouterApiKey               = $openRouterKey
         adminApiKey                    = $adminKey
+        queryApiKey                    = $queryKey
+        queryRateLimitPerMinute        = "$QueryRateLimitPerMinute"
     }
     $result = @()
     foreach ($key in $values.Keys) {
@@ -220,8 +229,11 @@ Write-Host "Done." -ForegroundColor Green
 Write-Host "API:        $appUrl"
 Write-Host "Docs:       $appUrl/docs"
 Write-Host "Admin key:  stored in $keyFile (git-ignored)"
+Write-Host "Query key:  stored in $queryKeyFile (git-ignored), send it as the X-API-Key header"
+Write-Host "Rate limit: $QueryRateLimitPerMinute queries per minute in total (0 = no limit)"
 Write-Host ""
 Write-Host "Try it:"
-Write-Host "  Invoke-RestMethod -Method Post -Uri $appUrl/query -ContentType application/json -Body '{`"question`": `"What does alarm code D-315 mean?`"}'"
+Write-Host "  `$key = (Get-Content $queryKeyFile -Raw).Trim()"
+Write-Host "  Invoke-RestMethod -Method Post -Uri $appUrl/query -Headers @{ 'X-API-Key' = `$key } -ContentType application/json -Body '{`"question`": `"What does alarm code D-315 mean?`"}'"
 Write-Host ""
 Write-Host "Remove everything with: .\scripts\destroy.ps1 -ResourceGroup $ResourceGroup"

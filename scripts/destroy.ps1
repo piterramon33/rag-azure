@@ -62,8 +62,10 @@ Write-Host "Deleting $ResourceGroup ..."
 if ($LASTEXITCODE -ne 0) { throw "az group delete failed with exit code $LASTEXITCODE" }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$keyFile = Join-Path (Join-Path $repoRoot ".deploy") "$ResourceGroup.adminkey"
-if (Test-Path $keyFile) { Remove-Item -Path $keyFile -Force }
+foreach ($suffix in @("adminkey", "querykey")) {
+    $keyFile = Join-Path (Join-Path $repoRoot ".deploy") "$ResourceGroup.$suffix"
+    if (Test-Path $keyFile) { Remove-Item -Path $keyFile -Force }
+}
 
 if ($NoWait) {
     Write-Host "Deletion started. Check progress with: az group exists --name $ResourceGroup"

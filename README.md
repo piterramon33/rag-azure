@@ -111,7 +111,7 @@ Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_az
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | Liveness, plus which providers are active |
-| `POST /query` | `{"question", "mode"?, "top_k"?}` returns the answer, the cited fragments, a `grounded` flag and the latency |
+| `POST /query` | `{"question", "mode"?, "top_k"?}` returns the answer, the cited fragments, a `grounded` flag and the latency. Requires the `X-API-Key` header when `QUERY_API_KEY` is set, is refused on a cloud index without one, and answers `429` with `Retry-After` above `QUERY_RATE_LIMIT_PER_MINUTE` (default 60) |
 | `POST /ingest` | Rebuilds the index from `DOCS_DIR`, or from the blob container when one is configured. Requires the `X-Admin-Key` header when `ADMIN_API_KEY` is set, and is refused on a cloud index without one |
 
 ### Using a real model
@@ -228,8 +228,15 @@ How to read this, honestly:
 - **Keyless where Azure allows it cheaply.** The app pulls its image and reads blobs with a
   user-assigned managed identity. The search admin key and model keys are Container App secrets,
   injected by Bicep and never written to outputs or to the repository.
-- **`/ingest` is closed by default in the cloud.** It needs `X-Admin-Key`, and the app refuses to
-  rebuild a cloud index when no admin key is configured.
+- **Nothing is open by default in the cloud.** `/ingest` needs `X-Admin-Key` and `/query` needs
+  `X-API-Key`. On a cloud index the app refuses either endpoint when its key is not configured,
+  so a deployment cannot end up public by forgetting a setting.
+- **A global rate limit caps model spend.** `/query` allows `QUERY_RATE_LIMIT_PER_MINUTE` calls per
+  minute in total, not per client. A per-client limit would need the caller's IP, which behind the
+  Container Apps ingress means trusting a forwarded header that callers can forge. The aim here is
+  a ceiling on the token bill, which a global counter guarantees. The key is checked first, so
+  calls with a wrong key never use up the budget. The counter lives in memory, which is exact
+  because the template runs at most one replica.
 
 ## Deploy to Azure
 
@@ -246,6 +253,17 @@ If script execution is blocked on your machine, run it as
 That creates the resource group `rg-rag-azure` in `westeurope`, deploys `infra/main.bicep`,
 builds the image in the cloud (`az acr build`, no local Docker needed), creates the Container App,
 uploads `sample_docs/` to Blob Storage and calls `POST /ingest`. It prints the API URL at the end.
+
+It also generates two keys and keeps them in the git-ignored `.deploy/` folder: one for
+`POST /ingest` and one for `POST /query`. Calls to the deployed API need the query key:
+
+```powershell
+$key = (Get-Content .deploy\rg-rag-azure.querykey -Raw).Trim()
+Invoke-RestMethod -Method Post -Uri https://<app-url>/query -Headers @{ "X-API-Key" = $key } `
+  -ContentType application/json -Body '{"question": "What does alarm code D-315 mean?"}'
+```
+
+`-QueryRateLimitPerMinute` sets the global cap (30 by default, 0 turns it off).
 
 | Resource | Tier | Role |
 |---|---|---|

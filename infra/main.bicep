@@ -57,6 +57,14 @@ param openRouterApiKey string = ''
 @secure()
 param adminApiKey string
 
+@description('Shared secret required by POST /query (header X-API-Key).')
+@secure()
+param queryApiKey string
+
+@description('Global cap on POST /query per minute, across all callers. Bounds model spend. 0 disables it.')
+@minValue(0)
+param queryRateLimitPerMinute int = 30
+
 var suffix = uniqueString(resourceGroup().id)
 var docsContainerName = 'docs'
 var deployApp = !empty(containerImage)
@@ -200,6 +208,10 @@ var baseSecrets = [
     name: 'admin-api-key'
     value: adminApiKey
   }
+  {
+    name: 'query-api-key'
+    value: queryApiKey
+  }
 ]
 var azureOpenAiSecrets = empty(azureOpenAiApiKey) ? [] : [
   {
@@ -238,6 +250,14 @@ var baseEnv = [
   {
     name: 'ADMIN_API_KEY'
     secretRef: 'admin-api-key'
+  }
+  {
+    name: 'QUERY_API_KEY'
+    secretRef: 'query-api-key'
+  }
+  {
+    name: 'QUERY_RATE_LIMIT_PER_MINUTE'
+    value: string(queryRateLimitPerMinute)
   }
   {
     name: 'DOCS_STORAGE_ACCOUNT_URL'
@@ -338,6 +358,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
       ]
       scale: {
         // minReplicas 0 = no compute charge while nobody calls the API.
+        // maxReplicas 1 also makes the in-memory query rate limit a true global limit.
         minReplicas: 0
         maxReplicas: 1
         rules: [
