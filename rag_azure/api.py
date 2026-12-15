@@ -4,7 +4,9 @@
 
     GET  /health   liveness + which providers are active
     POST /query    {"question": "...", "mode": "hybrid", "top_k": 5}
+                   header X-API-Key when QUERY_API_KEY is set; global rate limit
     POST /ingest   rebuild the index from DOCS_DIR or the blob container
+                   header X-Admin-Key when ADMIN_API_KEY is set
 """
 import hmac
 from functools import lru_cache
@@ -14,7 +16,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .config import Settings
 from .pipeline import RagPipeline
+from .ratelimit import SlidingWindowLimiter
 
 app = FastAPI(title="rag-azure", version=__version__)
 
@@ -22,6 +26,37 @@ app = FastAPI(title="rag-azure", version=__version__)
 @lru_cache(maxsize=1)
 def get_pipeline() -> RagPipeline:
     return RagPipeline()
+
+
+@lru_cache(maxsize=1)
+def get_query_limiter() -> SlidingWindowLimiter:
+    return SlidingWindowLimiter(Settings().query_rate_limit_per_minute)
+
+
+def _key_matches(given: str | None, expected: str) -> bool:
+    return hmac.compare_digest((given or "").encode(), expected.encode())
+
+
+def require_query_access(
+    pipeline: RagPipeline = Depends(get_pipeline),
+    limiter: SlidingWindowLimiter = Depends(get_query_limiter),
+    x_api_key: str | None = Header(default=None),
+) -> None:
+    """Key first, then the rate limit, so unauthenticated calls never use up the budget."""
+    s = pipeline.settings
+    if s.query_api_key:
+        if not _key_matches(x_api_key, s.query_api_key):
+            raise HTTPException(status_code=401, detail="missing or wrong X-API-Key header")
+    elif s.search_backend != "memory":
+        # A deployed API answers with paid models: never leave it open by accident.
+        raise HTTPException(status_code=403, detail="set QUERY_API_KEY to enable /query on this backend")
+    retry_after = limiter.acquire()
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail=f"rate limit of {limiter.limit} queries per minute reached",
+            headers={"Retry-After": str(retry_after)},
+        )
 
 
 class QueryRequest(BaseModel):
@@ -62,7 +97,7 @@ def health(pipeline: RagPipeline = Depends(get_pipeline)) -> dict:
     }
 
 
-@app.post("/query", response_model=QueryResponse)
+@app.post("/query", response_model=QueryResponse, dependencies=[Depends(require_query_access)])
 def query(req: QueryRequest, pipeline: RagPipeline = Depends(get_pipeline)) -> QueryResponse:
     answer = pipeline.query(req.question, mode=req.mode, top_k=req.top_k)
     return QueryResponse(
@@ -81,7 +116,7 @@ def ingest(
 ) -> IngestResponse:
     s = pipeline.settings
     if s.admin_api_key:
-        if not hmac.compare_digest((x_admin_key or "").encode(), s.admin_api_key.encode()):
+        if not _key_matches(x_admin_key, s.admin_api_key):
             raise HTTPException(status_code=401, detail="missing or wrong X-Admin-Key header")
     elif s.search_backend != "memory":
         # Never leave a cloud index rebuildable by anyone who finds the URL.

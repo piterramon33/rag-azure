@@ -81,6 +81,13 @@ class Settings:
     # If set, POST /ingest requires the header "X-Admin-Key: <value>".
     admin_api_key: str = field(default_factory=lambda: _env("ADMIN_API_KEY"))
 
+    # If set, POST /query requires the header "X-API-Key: <value>".
+    query_api_key: str = field(default_factory=lambda: _env("QUERY_API_KEY"))
+    # Global cap on POST /query, across all callers. 0 disables it.
+    query_rate_limit_per_minute: int = field(
+        default_factory=lambda: int(_env("QUERY_RATE_LIMIT_PER_MINUTE", "60"))
+    )
+
     def __post_init__(self) -> None:
         if self.model_provider not in PROVIDERS:
             raise ValueError(f"MODEL_PROVIDER must be one of {PROVIDERS}, got {self.model_provider!r}")
@@ -88,5 +95,7 @@ class Settings:
             raise ValueError(
                 f"EMBEDDING_PROVIDER must be one of {EMBEDDING_PROVIDERS}, got {self.embedding_provider!r}"
             )
+        if self.query_rate_limit_per_minute < 0:
+            raise ValueError("QUERY_RATE_LIMIT_PER_MINUTE must be 0 (disabled) or positive")
         if self.search_backend not in BACKENDS:
             raise ValueError(f"SEARCH_BACKEND must be one of {BACKENDS}, got {self.search_backend!r}")

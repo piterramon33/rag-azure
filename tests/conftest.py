@@ -13,7 +13,7 @@ SAMPLE_DOCS = ROOT / "sample_docs"
 _PROVIDER_VARS = (
     "MODEL_PROVIDER EMBEDDING_PROVIDER SEARCH_BACKEND SEARCH_MODE ADMIN_API_KEY DOCS_STORAGE_ACCOUNT_URL "
     "AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY OPENROUTER_API_KEY AZURE_SEARCH_ENDPOINT AZURE_SEARCH_API_KEY "
-    "CHUNK_SIZE CHUNK_OVERLAP TOP_K DOCS_DIR"
+    "CHUNK_SIZE CHUNK_OVERLAP TOP_K DOCS_DIR QUERY_API_KEY QUERY_RATE_LIMIT_PER_MINUTE"
 ).split()
 
 
@@ -23,6 +23,12 @@ def local_env(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("INDEX_PATH", str(tmp_path / "index.json"))
     monkeypatch.setenv("DOCS_DIR", str(SAMPLE_DOCS))
+    # The limiter is cached for the life of the app; start every test with a fresh one.
+    from rag_azure.api import get_query_limiter
+
+    get_query_limiter.cache_clear()
+    yield
+    get_query_limiter.cache_clear()
 
 
 @pytest.fixture
