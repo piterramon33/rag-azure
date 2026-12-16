@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rag-azure: ask your documents</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap">
+      <p class="kicker">rag-azure</p>
+      <h1>Ask your documents</h1>
+      <p class="status" id="status" aria-live="polite">Checking the API&hellip;</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="ask" class="ask" autocomplete="off">
+      <label for="question" class="visually-hidden">Question</label>
+      <textarea id="question" name="question" rows="2" maxlength="2000" required
+        placeholder="What does alarm code D-315 mean?"></textarea>
+
+      <div class="controls">
+        <fieldset class="modes">
+          <legend class="visually-hidden">Search mode</legend>
+          <label><input type="radio" name="mode" value="hybrid" checked><span>Hybrid</span></label>
+          <label><input type="radio" name="mode" value="vector"><span>Vector</span></label>
+          <label><input type="radio" name="mode" value="keyword"><span>Keyword</span></label>
+        </fieldset>
+        <label class="topk">Passages
+          <input type="number" id="top_k" name="top_k" min="1" max="20" value="5">
+        </label>
+        <button type="submit" id="submit">Ask</button>
+      </div>
+
+      <details class="key" id="key-box">
+        <summary>API key</summary>
+        <p>Needed when the server sets <code>QUERY_API_KEY</code>. It is sent as the
+          <code>X-API-Key</code> header and kept only for this tab.</p>
+        <label for="api-key" class="visually-hidden">API key</label>
+        <input type="password" id="api-key" spellcheck="false" placeholder="X-API-Key">
+      </details>
+    </form>
+
+    <section class="examples" aria-label="Example questions">
+      <p>Try one from the sample documents:</p>
+      <ul id="examples">
+        <li><button type="button">What does alarm code D-315 mean?</button></li>
+        <li><button type="button">How many days of paid holiday does a full-time employee get per year?</button></li>
+        <li><button type="button">Can temporary staff operate the high-lift trucks?</button></li>
+        <li><button type="button">What is form QF-17 used for?</button></li>
+      </ul>
+    </section>
+
+    <p class="notice" id="notice" role="alert" hidden></p>
+
+    <article class="result" id="result" hidden aria-live="polite">
+      <div class="meta" id="meta"></div>
+      <p class="answer" id="answer"></p>
+      <h2 id="sources-title">Sources</h2>
+      <ol class="sources" id="sources" aria-labelledby="sources-title"></ol>
+    </article>
+  </main>
+
+  <footer class="wrap foot">
+    <a href="/docs">API docs</a>
+    <span aria-hidden="true">&middot;</span>
+    <a href="https://github.com/piterramon33/rag-azure">Source on GitHub</a>
+  </footer>
+</body>
+</html>

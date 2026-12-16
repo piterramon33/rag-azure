@@ -78,10 +78,13 @@ python -m venv .venv
 pip install -e ".[dev]"
 
 python -m rag_azure.ingest            # load -> chunk -> embed -> index (sample_docs/)
-uvicorn rag_azure.api:app             # http://127.0.0.1:8000/docs
+uvicorn rag_azure.api:app             # http://127.0.0.1:8000
 ```
 
-In a second terminal:
+Open http://127.0.0.1:8000 to ask questions in the browser. The page shows the answer with
+clickable `[n]` citations, the passages behind them, and the sentence the answer quotes.
+
+Or, in a second terminal:
 
 ```powershell
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/query -ContentType application/json `
@@ -111,6 +114,7 @@ Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_az
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /` | A one-page web UI over `/query`: question, search mode, number of passages, optional API key (kept in the browser tab only) |
 | `GET /health` | Liveness, plus which providers are active |
 | `POST /query` | `{"question", "mode"?, "top_k"?}` returns the answer, the cited fragments, a `grounded` flag and the latency. Requires the `X-API-Key` header when `QUERY_API_KEY` is set, is refused on a cloud index without one, and answers `429` with `Retry-After` above `QUERY_RATE_LIMIT_PER_MINUTE` (default 60) |
 | `POST /ingest` | Rebuilds the index from `DOCS_DIR`, or from the blob container when one is configured. Requires the `X-Admin-Key` header when `ADMIN_API_KEY` is set, and is refused on a cloud index without one |
@@ -258,6 +262,10 @@ ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per questi
   n-grams: deterministic, dependency-free, lexical. The local "answerer" quotes the sentence that
   overlaps the question most. Both exist so the whole system runs and is tested without credentials;
   neither replaces a real model.
+- **The UI is three static files.** No framework and no build step, served by the same FastAPI
+  app, so the container stays one process. The page sends a Content-Security-Policy that allows
+  only its own script and the same origin, and every piece of server text is inserted as text,
+  never as HTML: a document cannot inject markup into the page through a cited passage.
 - **Citations are structural, not decorative.** The model sees numbered passages and must cite `[n]`.
   The API maps each `[n]` back to file, page and text, drops numbers that were never offered, and
   reports `grounded: false` when an answer cites nothing or cites a passage it was not given.
@@ -307,6 +315,7 @@ Invoke-RestMethod -Method Post -Uri https://<app-url>/query -Headers @{ "X-API-K
   -ContentType application/json -Body '{"question": "What does alarm code D-315 mean?"}'
 ```
 
+The web UI at `https://<app-url>/` asks for the same key in its "API key" field.
 `-QueryRateLimitPerMinute` sets the global cap (30 by default, 0 turns it off).
 
 | Resource | Tier | Role |
@@ -407,6 +416,7 @@ rag_azure/
   index/                memory.py (cosine + BM25 + RRF), azure_search.py
   pipeline.py           ingest() and query()
   api.py                FastAPI app
+  web/                  the web UI: plain HTML, CSS and JS, no build step
   evaluation.py         hit@k, MRR, latency
 eval/                   20 + 6 questions and the comparison script
 infra/main.bicep        AI Search, Storage, Container Apps, optional registry

@@ -2,6 +2,7 @@
 
     uvicorn rag_azure.api:app --reload
 
+    GET  /         a one-page web UI over /query (rag_azure/web)
     GET  /health   liveness + which providers are active
     POST /query    {"question": "...", "mode": "hybrid", "top_k": 5}
                    header X-API-Key when QUERY_API_KEY is set; global rate limit
@@ -10,9 +11,12 @@
 """
 import hmac
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -21,6 +25,18 @@ from .pipeline import RagPipeline
 from .ratelimit import SlidingWindowLimiter
 
 app = FastAPI(title="rag-azure", version=__version__)
+
+WEB_DIR = Path(__file__).parent / "web"
+# The page loads only its own script and stylesheet and talks only to this origin.
+UI_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
 @lru_cache(maxsize=1)
@@ -84,6 +100,11 @@ class QueryResponse(BaseModel):
 
 class IngestResponse(BaseModel):
     chunks: int
+
+
+@app.get("/", include_in_schema=False)
+def ui() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html", headers=UI_HEADERS)
 
 
 @app.get("/health")

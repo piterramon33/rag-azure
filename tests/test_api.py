@@ -73,3 +73,18 @@ def test_ingest_is_closed_on_a_cloud_backend_without_admin_key(monkeypatch):
         assert TestClient(app).post("/ingest").status_code == 403
     finally:
         app.dependency_overrides.clear()
+
+
+def test_ui_is_served_with_a_strict_content_security_policy(client):
+    res = client.get("/")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/html")
+    csp = res.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "unsafe-inline" not in csp and "frame-ancestors 'none'" in csp
+    assert '<script src="/static/app.js"' in res.text
+
+
+def test_ui_assets_are_served(client):
+    js = client.get("/static/app.js")
+    assert js.status_code == 200 and "javascript" in js.headers["content-type"]
+    assert "innerHTML" not in js.text  # server text must only ever go in via textContent
+    assert client.get("/static/app.css").status_code == 200

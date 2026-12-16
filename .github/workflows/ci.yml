@@ -63,6 +63,8 @@ jobs:
         run: |
           docker run -d --name api -p 8000:8000 rag-azure:ci
           for i in $(seq 1 30); do curl -fs localhost:8000/health && break || sleep 1; done
+          curl -fs localhost:8000/ | grep -q "Ask your documents"
+          curl -fs localhost:8000/static/app.js > /dev/null
           curl -fs -X POST localhost:8000/ingest
           curl -fs -X POST localhost:8000/query -H 'content-type: application/json' \
             -d '{"question": "What does alarm code D-315 mean?"}' | tee /dev/stderr | grep -q 'alarm_codes.md'

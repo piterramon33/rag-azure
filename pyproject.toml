@@ -38,6 +38,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["rag_azure*"]
 
+[tool.setuptools.package-data]
+rag_azure = ["web/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
