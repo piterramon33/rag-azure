@@ -3,6 +3,7 @@
     python eval/run_eval.py                                  # local hash embeddings only
     python eval/run_eval.py --embedders local,fastembed      # needs pip install -e ".[semantic]"
     python eval/run_eval.py --embedders local,fastembed --write-readme
+    python eval/run_eval.py --vector-weights 1,2,4               # hybrid rows per vector weight
 
 Two question sets are scored separately:
     eval/questions.jsonl     20 questions, mostly worded like the documents
@@ -42,16 +43,26 @@ def build_pipelines(settings: Settings, embedders: list[str], docs: str) -> dict
     return pipelines
 
 
+def with_vector_weight(pipeline: RagPipeline, weight: float) -> RagPipeline:
+    """The same index and embedder, fused with another vector weight."""
+    s = dataclasses.replace(pipeline.settings, hybrid_vector_weight=weight)
+    return RagPipeline(s, index=pipeline.index, embedder=pipeline.embedder)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--embedders", default="local", help="comma-separated: local, fastembed, azure_openai, ...")
     ap.add_argument("--docs", default=str(ROOT / "sample_docs"))
     ap.add_argument("--repeats", type=int, default=20, help="timed runs per question and mode")
+    ap.add_argument(
+        "--vector-weights", default="1,2", help="comma-separated HYBRID_VECTOR_WEIGHT values to score hybrid with"
+    )
     ap.add_argument("--write-readme", action="store_true")
     args = ap.parse_args()
 
     settings = Settings()
     pipelines = build_pipelines(settings, args.embedders.split(","), args.docs)
+    weights = [float(w) for w in args.vector_weights.split(",")]
     n_chunks = next(iter(pipelines.values())).index.count()
 
     tables = []
@@ -59,8 +70,12 @@ def main() -> None:
         cases = load_cases(ROOT / "eval" / filename)
         rows: list[tuple[str, ModeResult]] = []
         for name, pipeline in pipelines.items():
-            for mode in ("vector", "hybrid"):
-                rows.append((EMBEDDING_LABELS.get(name, name), evaluate_mode(pipeline, cases, mode, args.repeats)))
+            label = EMBEDDING_LABELS.get(name, name)
+            rows.append((label, evaluate_mode(pipeline, cases, "vector", args.repeats)))
+            for w in weights:
+                weighted = with_vector_weight(pipeline, w)
+                r = evaluate_mode(weighted, cases, "hybrid", args.repeats)
+                rows.append((label, dataclasses.replace(r, mode=f"Hybrid, vector weight {w:g}")))
         # Keyword search ignores the embedder, so it is measured once.
         rows.append(("none", evaluate_mode(next(iter(pipelines.values())), cases, "keyword", args.repeats)))
         tables.append(to_markdown(rows, f"**{title}** ({len(cases)} questions)"))

@@ -88,7 +88,9 @@ class RagPipeline:
         mode = mode or self.settings.search_mode
         # A keyword query needs no vector, so skip the (possibly paid) embedding call.
         vec = [] if mode == "keyword" else self.embedder.embed_query(question)
-        return self.index.search(question, vec, k=top_k or self.settings.top_k, mode=mode)
+        return self.index.search(
+            question, vec, k=top_k or self.settings.top_k, mode=mode, vector_weight=self.settings.hybrid_vector_weight
+        )
 
     def query(self, question: str, mode: str | None = None, top_k: int | None = None) -> Answer:
         mode = mode or self.settings.search_mode

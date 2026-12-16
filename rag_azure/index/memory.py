@@ -2,8 +2,10 @@
 
 It mirrors what Azure AI Search does for a hybrid query: run the keyword and
 the vector query separately, then merge the two rankings with Reciprocal Rank
-Fusion (score = sum of 1 / (60 + rank)). Brute force, pure Python: fine for
-thousands of chunks, not for millions.
+Fusion (score = sum of 1 / (60 + rank)). A vector weight multiplies the vector
+side's term. Azure applies its `weight` inside its own fusion, so weighted
+results are close to the service's, not identical. Brute force, pure Python:
+fine for thousands of chunks, not for millions.
 """
 import json
 import math
@@ -105,7 +107,9 @@ class MemoryIndex:
                     scores[i] = scores.get(i, 0.0) + idf * f * (BM25_K1 + 1) / denom
         return sorted(scores.items(), key=lambda s: (-s[1], s[0]))
 
-    def search(self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid") -> list[Hit]:
+    def search(
+        self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid", vector_weight: float = 1.0
+    ) -> list[Hit]:
         check_mode(mode)
         if not self._chunks:
             return []
@@ -116,8 +120,9 @@ class MemoryIndex:
         else:
             depth = max(CANDIDATES, k)
             fused: dict[int, float] = {}
-            for ranking in (self._vector_rank(vec)[:depth], self._keyword_rank(text)[:depth]):
+            rankings = ((vector_weight, self._vector_rank(vec)[:depth]), (1.0, self._keyword_rank(text)[:depth]))
+            for weight, ranking in rankings:
                 for rank, (i, _) in enumerate(ranking, start=1):
-                    fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank)
+                    fused[i] = fused.get(i, 0.0) + weight / (RRF_K + rank)
             ranked = sorted(fused.items(), key=lambda s: (-s[1], s[0]))
         return [Hit(self._chunks[i], score) for i, score in ranked[:k]]

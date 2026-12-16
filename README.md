@@ -64,6 +64,7 @@ Two independent switches decide where things run:
 | `EMBEDDING_PROVIDER` | same, plus `fastembed`; defaults to `MODEL_PROVIDER` | Who embeds text |
 | `SEARCH_BACKEND` | `memory`, `azure_search` | Where chunks are indexed |
 | `SEARCH_MODE` | `hybrid`, `vector`, `keyword` | Default retrieval mode (also per request) |
+| `HYBRID_VECTOR_WEIGHT` | number above 0, default `1` | How much vector search counts in hybrid fusion |
 
 ## Run it locally (no Azure account, no cost)
 
@@ -157,21 +158,25 @@ python eval/run_eval.py --embedders local,fastembed --write-readme   # refresh t
 
 | Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
 |---|---|---|---|---|---|---|---|
-| local hash | Vector only | 70% | 90% | 100% | 0.825 | 19.50 ms | 42.61 ms |
-| local hash | Hybrid (vector + BM25, RRF) | 90% | 95% | 100% | 0.927 | 19.02 ms | 76.25 ms |
-| fastembed bge-small | Vector only | 75% | 90% | 90% | 0.817 | 68.03 ms | 179.47 ms |
-| fastembed bge-small | Hybrid (vector + BM25, RRF) | 80% | 95% | 100% | 0.879 | 114.02 ms | 375.38 ms |
-| none | Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 1.28 ms | 5.33 ms |
+| local hash | Vector only | 70% | 90% | 100% | 0.825 | 22.18 ms | 81.38 ms |
+| local hash | Hybrid, vector weight 1 | 90% | 95% | 100% | 0.927 | 28.27 ms | 97.07 ms |
+| local hash | Hybrid, vector weight 2 | 75% | 95% | 100% | 0.854 | 19.65 ms | 54.56 ms |
+| fastembed bge-small | Vector only | 75% | 90% | 90% | 0.817 | 86.99 ms | 302.09 ms |
+| fastembed bge-small | Hybrid, vector weight 1 | 80% | 95% | 100% | 0.879 | 78.07 ms | 237.67 ms |
+| fastembed bge-small | Hybrid, vector weight 2 | 80% | 95% | 100% | 0.879 | 81.85 ms | 328.83 ms |
+| none | Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 0.48 ms | 1.20 ms |
 
 **Paraphrase set: questions that avoid the documents' wording** (6 questions)
 
 | Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
 |---|---|---|---|---|---|---|---|
-| local hash | Vector only | 17% | 17% | 33% | 0.208 | 19.53 ms | 54.05 ms |
-| local hash | Hybrid (vector + BM25, RRF) | 17% | 50% | 67% | 0.339 | 17.03 ms | 35.29 ms |
-| fastembed bge-small | Vector only | 67% | 83% | 100% | 0.764 | 113.97 ms | 337.53 ms |
-| fastembed bge-small | Hybrid (vector + BM25, RRF) | 67% | 67% | 67% | 0.667 | 127.54 ms | 236.14 ms |
-| none | Keyword only (BM25) | 17% | 67% | 67% | 0.361 | 2.21 ms | 14.27 ms |
+| local hash | Vector only | 17% | 17% | 33% | 0.208 | 15.65 ms | 67.32 ms |
+| local hash | Hybrid, vector weight 1 | 17% | 50% | 67% | 0.339 | 18.39 ms | 52.16 ms |
+| local hash | Hybrid, vector weight 2 | 17% | 33% | 67% | 0.297 | 13.03 ms | 22.23 ms |
+| fastembed bge-small | Vector only | 67% | 83% | 100% | 0.764 | 183.52 ms | 731.41 ms |
+| fastembed bge-small | Hybrid, vector weight 1 | 67% | 67% | 67% | 0.667 | 74.91 ms | 176.67 ms |
+| fastembed bge-small | Hybrid, vector weight 2 | 67% | 67% | 83% | 0.700 | 48.51 ms | 98.19 ms |
+| none | Keyword only (BM25) | 17% | 67% | 67% | 0.361 | 0.57 ms | 1.92 ms |
 
 _30 chunks, `memory` index, 20 timed runs per question and mode. Latency includes embedding the question._
 <!-- eval:end -->
@@ -189,6 +194,14 @@ How to read this, honestly:
 - **Hybrid search can hurt paraphrases.** With fastembed, hybrid drops two paraphrase answers
   out of the top 5 that vector search had found. BM25 finds nothing useful for those questions,
   so Reciprocal Rank Fusion promotes chunks that merely share a word with the question.
+- **Weighting the vector side helps a semantic embedder and hurts a lexical one.** With
+  `HYBRID_VECTOR_WEIGHT=2`, fastembed hybrid keeps its main-set results exactly and wins back one
+  of the two lost paraphrases (Hit@5 67% to 83%). The hash embedder goes the other way: its
+  vectors are a noisier copy of what BM25 already does, so giving them more say drops main-set
+  Hit@1 from 90% to 75%. Hence the default stays 1, and 2 is the suggestion for fastembed or a
+  hosted embedding model. That recommendation rests on one paraphrase question: it is a
+  direction to test on your own documents, not a tuned constant. Weights 3 to 6 were tried
+  during development and did no better.
 - **Exact identifiers need BM25.** On the main set, whose questions mostly reuse the documents'
   wording, fastembed with vector search alone misses "What is form QF-17 used for?" and the
   lost access card question entirely. Hybrid recovers both. With the lexical hash embedder,
@@ -234,6 +247,13 @@ ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per questi
 - **Hybrid by default.** Azure AI Search runs the keyword and the vector query in one request and
   merges them with Reciprocal Rank Fusion. The in-memory index implements the same recipe
   (cosine + BM25 + RRF with k = 60), so local behaviour predicts cloud behaviour in kind, if not in numbers.
+- **One knob for fusion, not a router.** `HYBRID_VECTOR_WEIGHT` maps to the vector query's
+  `weight` in Azure AI Search, so the same setting works on both backends. Locally it multiplies
+  the vector side's RRF term. Azure's documentation is not explicit about where the weight enters
+  its fusion, so treat the local numbers for weights other than 1 as an estimate of the service's.
+  Choosing the mode per question (hybrid when the question holds a code like "QF-17") was tried
+  and dropped: a pattern that finds codes also fires on words like "PC", and it caught two
+  questions out of 26.
 - **Local mode is honest about what it is.** The local embedder hashes words and character
   n-grams: deterministic, dependency-free, lexical. The local "answerer" quotes the sentence that
   overlaps the question most. Both exist so the whole system runs and is tested without credentials;
@@ -397,8 +417,8 @@ sample_docs/            fictional documents used by the demo and the evaluation
 ## Limitations and next steps
 
 - The default local embedder is lexical; the semantic one (fastembed) is opt-in and not in the container image.
-- Hybrid search fuses rankings with fixed weights. Weighting the vector side up, or choosing
-  the mode per question, would avoid the paraphrase losses shown in the evaluation.
+- The vector weight is one global number. It recovers one of the two paraphrase losses with
+  fastembed, not both; a reranker or a per-question weight would be the next step.
 - No reranker: Azure AI Search's semantic ranker is not used here.
 - One index, rebuilt in full on every ingestion. Incremental updates would need per-document deletes.
 - The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.

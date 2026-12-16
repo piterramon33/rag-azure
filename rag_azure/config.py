@@ -77,6 +77,9 @@ class Settings:
     chunk_overlap: int = field(default_factory=lambda: int(_env("CHUNK_OVERLAP", "30")))
     top_k: int = field(default_factory=lambda: int(_env("TOP_K", "5")))
     search_mode: str = field(default_factory=lambda: _env("SEARCH_MODE", "hybrid").lower())
+    # How much the vector ranking counts against BM25 when hybrid results are fused.
+    # 1 treats them as equals; a semantic embedder earns more (see the evaluation).
+    hybrid_vector_weight: float = field(default_factory=lambda: float(_env("HYBRID_VECTOR_WEIGHT", "1.0")))
 
     # If set, POST /ingest requires the header "X-Admin-Key: <value>".
     admin_api_key: str = field(default_factory=lambda: _env("ADMIN_API_KEY"))
@@ -97,5 +100,7 @@ class Settings:
             )
         if self.query_rate_limit_per_minute < 0:
             raise ValueError("QUERY_RATE_LIMIT_PER_MINUTE must be 0 (disabled) or positive")
+        if not self.hybrid_vector_weight > 0:
+            raise ValueError("HYBRID_VECTOR_WEIGHT must be a number greater than 0")
         if self.search_backend not in BACKENDS:
             raise ValueError(f"SEARCH_BACKEND must be one of {BACKENDS}, got {self.search_backend!r}")

@@ -21,7 +21,10 @@ class SearchIndex(Protocol):
 
     def count(self) -> int: ...
 
-    def search(self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid") -> list[Hit]: ...
+    def search(
+        self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid", vector_weight: float = 1.0
+    ) -> list[Hit]:
+        """vector_weight scales the vector ranking when hybrid results are fused; other modes ignore it."""
 
 
 def check_mode(mode: str) -> str:

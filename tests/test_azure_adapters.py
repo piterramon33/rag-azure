@@ -104,6 +104,17 @@ def test_hybrid_sends_text_and_vector_in_one_request():
     assert [(h.chunk.source, h.chunk.page, h.score) for h in hits] == [("h.pdf", 1, 0.03), ("n.md", None, 0.01)]
 
 
+def test_hybrid_sends_the_vector_weight_only_when_it_is_not_neutral():
+    sc = FakeSearchClient()
+    ix = make(search_client=sc)
+    ix.search("q", [1.0], mode="hybrid", vector_weight=2.0)
+    assert sc.search_kwargs["vector_queries"][0].weight == 2.0
+    ix.search("q", [1.0], mode="hybrid")
+    assert sc.search_kwargs["vector_queries"][0].weight is None
+    ix.search("q", [1.0], mode="vector", vector_weight=2.0)
+    assert sc.search_kwargs["vector_queries"][0].weight is None
+
+
 def test_vector_mode_sends_no_text_and_keyword_mode_sends_no_vector():
     sc = FakeSearchClient()
     ix = make(search_client=sc)

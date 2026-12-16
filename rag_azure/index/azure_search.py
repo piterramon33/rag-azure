@@ -2,7 +2,8 @@
 
     vector   -> vector query only
     keyword  -> BM25 full-text query only
-    hybrid   -> both in one request; the service fuses them with RRF
+    hybrid   -> both in one request; the service fuses them with RRF, and the
+                vector query's `weight` sets how much the vector side counts
 
 The clients are injectable so the adapter is tested without a search service.
 """
@@ -103,14 +104,17 @@ class AzureSearchIndex:
     def count(self) -> int:
         return self._search_client.get_document_count()
 
-    def search(self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid") -> list[Hit]:
+    def search(
+        self, text: str, vec: list[float], k: int = 5, mode: str = "hybrid", vector_weight: float = 1.0
+    ) -> list[Hit]:
         check_mode(mode)
         vector_queries = None
         if mode != "keyword":
             from azure.search.documents.models import VectorizedQuery
 
+            extra = {"weight": vector_weight} if mode == "hybrid" and vector_weight != 1.0 else {}
             vector_queries = [
-                VectorizedQuery(vector=vec, k_nearest_neighbors=max(CANDIDATES, k), fields=VECTOR_FIELD)
+                VectorizedQuery(vector=vec, k_nearest_neighbors=max(CANDIDATES, k), fields=VECTOR_FIELD, **extra)
             ]
         results = self._search_client.search(
             search_text=text if mode != "vector" else None,

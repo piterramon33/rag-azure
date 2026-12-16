@@ -45,6 +45,27 @@ def test_hybrid_fuses_both_rankings():
     assert hits[2].score == pytest.approx(1 / 61)
 
 
+def test_vector_weight_scales_the_vector_side_of_hybrid_fusion():
+    # Same rankings as above. With weight 3: b = 3/61, a = 3/63 + 1/61, c = 3/62 + 1/62 -> c, a, b.
+    hits = small_index().search("compressor pressure", [0.0, 1.0], k=3, mode="hybrid", vector_weight=3)
+    assert [h.chunk.source for h in hits] == ["c.md", "a.md", "b.md"]
+    assert hits[0].score == pytest.approx(3 / 62 + 1 / 62)
+
+
+def test_vector_weight_does_not_change_single_mode_results():
+    ix = small_index()
+    for mode, vec in (("vector", [0.0, 1.0]), ("keyword", [])):
+        plain = ix.search("compressor pressure", vec, k=3, mode=mode)
+        weighted = ix.search("compressor pressure", vec, k=3, mode=mode, vector_weight=5)
+        assert [(h.chunk.id, h.score) for h in plain] == [(h.chunk.id, h.score) for h in weighted]
+
+
+def test_hybrid_vector_weight_must_be_positive(monkeypatch):
+    monkeypatch.setenv("HYBRID_VECTOR_WEIGHT", "0")
+    with pytest.raises(ValueError, match="HYBRID_VECTOR_WEIGHT"):
+        Settings()
+
+
 def test_unknown_mode_is_rejected():
     with pytest.raises(ValueError):
         small_index().search("x", [1.0, 0.0], mode="semantic")
@@ -106,6 +127,19 @@ def test_keyword_mode_never_calls_the_embedder(pipeline):
 
     pipeline.embedder = Boom()
     assert pipeline.retrieve("alarm E-204", mode="keyword")[0].chunk.source == "alarm_codes.md"
+
+
+def test_retrieve_passes_the_configured_vector_weight(monkeypatch):
+    monkeypatch.setenv("HYBRID_VECTOR_WEIGHT", "2.5")
+
+    class Spy:
+        def search(self, text, vec, k=5, mode="hybrid", vector_weight=1.0):
+            self.weight = vector_weight
+            return []
+
+    spy = Spy()
+    RagPipeline(Settings(), index=spy).retrieve("anything", mode="hybrid")
+    assert spy.weight == 2.5
 
 
 def test_grounded_flag():
