@@ -24,8 +24,8 @@ jobs:
       MODEL_PROVIDER: local
       SEARCH_BACKEND: memory
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -41,7 +41,7 @@ jobs:
     name: Bicep, PowerShell and Docker
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile Bicep
         run: az bicep build --file infra/main.bicep --stdout > /dev/null
       - name: Parse PowerShell scripts
