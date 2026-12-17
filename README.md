@@ -14,7 +14,7 @@ now swappable, and there is a **local mode that needs no account and costs nothi
        alt="The web UI: a question about alarm code D-315, a grounded answer with citation [1], and the cited passage from alarm_codes.md with the quoted sentence highlighted">
 </p>
 
-The same answer through the API:
+And through the API:
 
 ```text
 POST /query  {"question": "How often are probe thermometers calibrated?"}      # local mode, extractive answer
