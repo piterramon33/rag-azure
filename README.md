@@ -9,6 +9,13 @@ It is the Azure version of [rag-over-your-docs](https://github.com/piterramon33/
 same loading and chunking code, but the index, the model provider and the hosting are
 now swappable, and there is a **local mode that needs no account and costs nothing**.
 
+<p align="center">
+  <img src="docs/ui.jpg" width="640"
+       alt="The web UI: a question about alarm code D-315, a grounded answer with citation [1], and the cited passage from alarm_codes.md with the quoted sentence highlighted">
+</p>
+
+The same answer through the API:
+
 ```text
 POST /query  {"question": "How often are probe thermometers calibrated?"}      # local mode, extractive answer
 
