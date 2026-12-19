@@ -56,7 +56,10 @@ def evaluate_mode(pipeline: RagPipeline, cases: list[Case], mode: str, repeats: 
     ranks: list[int | None] = []
     timings: list[float] = []
     for case in cases:
+        start = time.perf_counter()
         ranks.append(first_hit_rank(case, pipeline.retrieve(case.question, mode=mode, top_k=depth)))
+        if repeats == 0:  # slow pipelines: time the scoring pass itself
+            timings.append((time.perf_counter() - start) * 1000)
         for _ in range(repeats):
             start = time.perf_counter()
             pipeline.retrieve(case.question, mode=mode, top_k=depth)

@@ -115,6 +115,7 @@ def health(pipeline: RagPipeline = Depends(get_pipeline)) -> dict:
         "model_provider": s.model_provider,
         "embedding_provider": s.embedding_provider,
         "search_backend": s.search_backend,
+        "reranker": s.reranker,
     }
 
 

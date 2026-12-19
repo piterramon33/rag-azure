@@ -72,6 +72,7 @@ Two independent switches decide where things run:
 | `SEARCH_BACKEND` | `memory`, `azure_search` | Where chunks are indexed |
 | `SEARCH_MODE` | `hybrid`, `vector`, `keyword` | Default retrieval mode (also per request) |
 | `HYBRID_VECTOR_WEIGHT` | number above 0, default `1` | How much vector search counts in hybrid fusion |
+| `RERANKER` | `none` (default), `fastembed` | Reorders the retrieved passages with a cross-encoder |
 
 ## Run it locally (no Azure account, no cost)
 
@@ -112,6 +113,11 @@ pip install -e ".[semantic]"
 $env:EMBEDDING_PROVIDER = "fastembed"
 python -m rag_azure.ingest              # the first run downloads the model (about 70 MB)
 ```
+
+The same extra provides a reranker. With `RERANKER=fastembed`, the pipeline fetches the top 20
+passages (`RERANK_CANDIDATES`) and a cross-encoder, `Xenova/ms-marco-MiniLM-L-6-v2` (about 90 MB),
+reads each one together with the question and keeps the best `TOP_K`. It works with any
+embedder and any search mode, including Azure AI Search.
 
 It is optional so that the default install, the tests and CI stay download-free.
 Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_azure.ingest path\to\folder`.
@@ -169,27 +175,31 @@ python eval/run_eval.py --embedders local,fastembed --write-readme   # refresh t
 
 | Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
 |---|---|---|---|---|---|---|---|
-| local hash | Vector only | 70% | 90% | 100% | 0.825 | 22.18 ms | 81.38 ms |
-| local hash | Hybrid, vector weight 1 | 90% | 95% | 100% | 0.927 | 28.27 ms | 97.07 ms |
-| local hash | Hybrid, vector weight 2 | 75% | 95% | 100% | 0.854 | 19.65 ms | 54.56 ms |
-| fastembed bge-small | Vector only | 75% | 90% | 90% | 0.817 | 86.99 ms | 302.09 ms |
-| fastembed bge-small | Hybrid, vector weight 1 | 80% | 95% | 100% | 0.879 | 78.07 ms | 237.67 ms |
-| fastembed bge-small | Hybrid, vector weight 2 | 80% | 95% | 100% | 0.879 | 81.85 ms | 328.83 ms |
-| none | Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 0.48 ms | 1.20 ms |
+| local hash | Vector only | 70% | 90% | 100% | 0.825 | 9.50 ms | 12.68 ms |
+| local hash | Hybrid, vector weight 1 | 90% | 95% | 100% | 0.927 | 11.36 ms | 12.35 ms |
+| local hash | Hybrid, vector weight 2 | 75% | 95% | 100% | 0.854 | 8.89 ms | 17.33 ms |
+| local hash | Hybrid + reranker | 100% | 100% | 100% | 1.000 | 6697.39 ms | 20439.17 ms |
+| fastembed bge-small | Vector only | 75% | 90% | 90% | 0.817 | 57.29 ms | 326.29 ms |
+| fastembed bge-small | Hybrid, vector weight 1 | 80% | 95% | 100% | 0.879 | 125.13 ms | 480.36 ms |
+| fastembed bge-small | Hybrid, vector weight 2 | 80% | 95% | 100% | 0.879 | 112.07 ms | 472.92 ms |
+| fastembed bge-small | Hybrid + reranker | 100% | 100% | 100% | 1.000 | 7500.19 ms | 14989.53 ms |
+| none | Keyword only (BM25) | 90% | 95% | 100% | 0.927 | 0.33 ms | 1.14 ms |
 
 **Paraphrase set: questions that avoid the documents' wording** (6 questions)
 
 | Embeddings | Search mode | Hit@1 | Hit@3 | Hit@5 | MRR | Mean latency | p95 latency |
 |---|---|---|---|---|---|---|---|
-| local hash | Vector only | 17% | 17% | 33% | 0.208 | 15.65 ms | 67.32 ms |
-| local hash | Hybrid, vector weight 1 | 17% | 50% | 67% | 0.339 | 18.39 ms | 52.16 ms |
-| local hash | Hybrid, vector weight 2 | 17% | 33% | 67% | 0.297 | 13.03 ms | 22.23 ms |
-| fastembed bge-small | Vector only | 67% | 83% | 100% | 0.764 | 183.52 ms | 731.41 ms |
-| fastembed bge-small | Hybrid, vector weight 1 | 67% | 67% | 67% | 0.667 | 74.91 ms | 176.67 ms |
-| fastembed bge-small | Hybrid, vector weight 2 | 67% | 67% | 83% | 0.700 | 48.51 ms | 98.19 ms |
-| none | Keyword only (BM25) | 17% | 67% | 67% | 0.361 | 0.57 ms | 1.92 ms |
+| local hash | Vector only | 17% | 17% | 33% | 0.208 | 29.76 ms | 180.37 ms |
+| local hash | Hybrid, vector weight 1 | 17% | 50% | 67% | 0.339 | 13.59 ms | 104.75 ms |
+| local hash | Hybrid, vector weight 2 | 17% | 33% | 67% | 0.297 | 16.25 ms | 115.63 ms |
+| local hash | Hybrid + reranker | 67% | 83% | 100% | 0.764 | 12744.43 ms | 20167.80 ms |
+| fastembed bge-small | Vector only | 67% | 83% | 100% | 0.764 | 258.20 ms | 1098.11 ms |
+| fastembed bge-small | Hybrid, vector weight 1 | 67% | 67% | 67% | 0.667 | 101.03 ms | 566.26 ms |
+| fastembed bge-small | Hybrid, vector weight 2 | 67% | 67% | 83% | 0.700 | 125.49 ms | 730.03 ms |
+| fastembed bge-small | Hybrid + reranker | 67% | 83% | 100% | 0.764 | 6070.19 ms | 10720.40 ms |
+| none | Keyword only (BM25) | 17% | 67% | 67% | 0.361 | 0.66 ms | 2.51 ms |
 
-_30 chunks, `memory` index, 20 timed runs per question and mode. Latency includes embedding the question._
+_30 chunks, `memory` index, 3 timed runs per question and mode. Latency includes embedding the question; reranked rows rerank the top 20, timed on the scoring pass alone._
 <!-- eval:end -->
 
 How to read this, honestly:
@@ -213,6 +223,16 @@ How to read this, honestly:
   hosted embedding model. That recommendation rests on one paraphrase question: it is a
   direction to test on your own documents, not a tuned constant. Weights 3 to 6 were tried
   during development and did no better.
+- **A reranker beats every fusion setting, at a price.** Reordering the top 20 with the
+  cross-encoder puts the right passage first for all 20 main-set questions with both embedders,
+  and for 4 of the 6 paraphrases. It also undoes the hybrid paraphrase losses above: fastembed
+  hybrid goes from 4 to 6 paraphrases in the top 5, and the lexical hash embedder catches up with
+  fastembed. During development, vector and keyword search with the reranker reached the same
+  main-set result, so the table only shows the hybrid rows. The price is latency: the
+  cross-encoder reads 20 passages per question, which took 6 to 13 seconds on average on the
+  laptop used here, against milliseconds for retrieval alone. That machine was slow when it ran
+  (Python itself took several seconds to start), so read it as "far slower", not as a benchmark;
+  it is why the reranker stays off by default.
 - **Exact identifiers need BM25.** On the main set, whose questions mostly reuse the documents'
   wording, fastembed with vector search alone misses "What is form QF-17 used for?" and the
   lost access card question entirely. Hybrid recovers both. With the lexical hash embedder,
@@ -422,6 +442,7 @@ rag_azure/
   llm.py                prompt with [n] citations, chat and extractive answerers
   index/                memory.py (cosine + BM25 + RRF), azure_search.py
   pipeline.py           ingest() and query()
+  rerank.py             optional cross-encoder pass (fastembed)
   api.py                FastAPI app
   web/                  the web UI: plain HTML, CSS and JS, no build step
   evaluation.py         hit@k, MRR, latency
@@ -434,9 +455,10 @@ sample_docs/            fictional documents used by the demo and the evaluation
 ## Limitations and next steps
 
 - The default local embedder is lexical; the semantic one (fastembed) is opt-in and not in the container image.
-- The vector weight is one global number. It recovers one of the two paraphrase losses with
-  fastembed, not both; a reranker or a per-question weight would be the next step.
-- No reranker: Azure AI Search's semantic ranker is not used here.
+- The reranker is local and runs on the CPU of whatever serves the API, so it adds seconds per
+  question there. Azure AI Search's semantic ranker would move that work to the service; it is
+  not used here. The container image does not ship the reranker.
+- Two paraphrases still miss first place with every configuration, reranker included.
 - One index, rebuilt in full on every ingestion. Incremental updates would need per-document deletes.
 - The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.
 

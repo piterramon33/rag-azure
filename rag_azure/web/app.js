@@ -23,6 +23,7 @@ async function loadStatus() {
       " · embeddings ", el("code", {}, h.embedding_provider),
       " · answers ", el("code", {}, h.model_provider),
     );
+    if (h.reranker && h.reranker !== "none") status.append(" \u00b7 reranker ", el("code", {}, h.reranker));
   } catch {
     status.textContent = "The API did not answer /health.";
   }

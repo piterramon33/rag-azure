@@ -22,6 +22,7 @@ except ImportError:  # python-dotenv is optional at runtime
 PROVIDERS = ("local", "azure_openai", "openrouter")
 EMBEDDING_PROVIDERS = (*PROVIDERS, "fastembed")
 BACKENDS = ("memory", "azure_search")
+RERANKERS = ("none", "fastembed")
 IDK = "I don't know"
 
 
@@ -59,6 +60,13 @@ class Settings:
     # fastembed (EMBEDDING_PROVIDER=fastembed): ONNX model, downloaded once
     fastembed_model: str = field(default_factory=lambda: _env("FASTEMBED_MODEL", "BAAI/bge-small-en-v1.5"))
     fastembed_cache_dir: str = field(default_factory=lambda: _env("FASTEMBED_CACHE_DIR"))
+
+    # Optional cross-encoder pass over the retrieved passages (see rerank.py)
+    reranker: str = field(default_factory=lambda: _env("RERANKER", "none").lower())
+    reranker_model: str = field(default_factory=lambda: _env("RERANKER_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2"))
+    # A folder that already holds the model (onnx/model.onnx plus tokenizer files), to skip the download.
+    reranker_model_path: str = field(default_factory=lambda: _env("RERANKER_MODEL_PATH"))
+    rerank_candidates: int = field(default_factory=lambda: int(_env("RERANK_CANDIDATES", "20")))
 
     # Azure AI Search
     azure_search_endpoint: str = field(default_factory=lambda: _env("AZURE_SEARCH_ENDPOINT"))
@@ -102,5 +110,9 @@ class Settings:
             raise ValueError("QUERY_RATE_LIMIT_PER_MINUTE must be 0 (disabled) or positive")
         if not self.hybrid_vector_weight > 0:
             raise ValueError("HYBRID_VECTOR_WEIGHT must be a number greater than 0")
+        if self.reranker not in RERANKERS:
+            raise ValueError(f"RERANKER must be one of {RERANKERS}, got {self.reranker!r}")
+        if self.rerank_candidates < 1:
+            raise ValueError("RERANK_CANDIDATES must be at least 1")
         if self.search_backend not in BACKENDS:
             raise ValueError(f"SEARCH_BACKEND must be one of {BACKENDS}, got {self.search_backend!r}")

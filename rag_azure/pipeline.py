@@ -10,6 +10,7 @@ from .embeddings import Embedder, make_embedder
 from .index import Hit, SearchIndex, make_index
 from .llm import Answerer, make_answerer
 from .load import load
+from .rerank import Reranker, make_reranker
 
 
 @dataclass
@@ -50,11 +51,13 @@ class RagPipeline:
         index: SearchIndex | None = None,
         embedder: Embedder | None = None,
         answerer: Answerer | None = None,
+        reranker: Reranker | None = None,
     ):
         self.settings = settings or Settings()
         self.index = index or make_index(self.settings)
         self.embedder = embedder or make_embedder(self.settings)
         self._answerer = answerer
+        self.reranker = reranker if reranker is not None else make_reranker(self.settings)
 
     @property
     def answerer(self) -> Answerer:
@@ -88,9 +91,11 @@ class RagPipeline:
         mode = mode or self.settings.search_mode
         # A keyword query needs no vector, so skip the (possibly paid) embedding call.
         vec = [] if mode == "keyword" else self.embedder.embed_query(question)
-        return self.index.search(
-            question, vec, k=top_k or self.settings.top_k, mode=mode, vector_weight=self.settings.hybrid_vector_weight
-        )
+        k = top_k or self.settings.top_k
+        # With a reranker, fetch a wider pool and let it pick the final k.
+        depth = max(k, self.settings.rerank_candidates) if self.reranker else k
+        hits = self.index.search(question, vec, k=depth, mode=mode, vector_weight=self.settings.hybrid_vector_weight)
+        return self.reranker.rerank(question, hits, k) if self.reranker else hits
 
     def query(self, question: str, mode: str | None = None, top_k: int | None = None) -> Answer:
         mode = mode or self.settings.search_mode

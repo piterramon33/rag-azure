@@ -20,6 +20,7 @@ def test_health_reports_active_providers(client):
         "model_provider": "local",
         "embedding_provider": "local",
         "search_backend": "memory",
+        "reranker": "none",
     }
 
 
