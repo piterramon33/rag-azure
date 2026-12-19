@@ -52,7 +52,11 @@ def test_query_validates_input(client, payload):
 
 def test_ingest_is_open_in_local_mode(client):
     r = client.post("/ingest")
-    assert r.status_code == 200 and r.json()["chunks"] > 20
+    body = r.json()
+    assert r.status_code == 200 and body["chunks"] > 20
+    # The fixture already indexed these documents, so there is nothing to do.
+    assert not body["rebuilt"] and body["added"] == body["updated"] == body["removed"] == []
+    assert client.post("/ingest?full=true").json()["rebuilt"]
 
 
 def test_ingest_requires_the_admin_key_when_one_is_set(monkeypatch):

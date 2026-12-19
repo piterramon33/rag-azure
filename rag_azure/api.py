@@ -6,7 +6,7 @@
     GET  /health   liveness + which providers are active
     POST /query    {"question": "...", "mode": "hybrid", "top_k": 5}
                    header X-API-Key when QUERY_API_KEY is set; global rate limit
-    POST /ingest   rebuild the index from DOCS_DIR or the blob container
+    POST /ingest   sync the index with DOCS_DIR or the blob container (?full=true rebuilds it)
                    header X-Admin-Key when ADMIN_API_KEY is set
 """
 import hmac
@@ -99,7 +99,13 @@ class QueryResponse(BaseModel):
 
 
 class IngestResponse(BaseModel):
-    chunks: int
+    chunks: int  # in the index afterwards
+    added: list[str]
+    updated: list[str]
+    removed: list[str]
+    unchanged: int
+    no_text: list[str]  # files with nothing to index, e.g. a scanned PDF
+    rebuilt: bool
 
 
 @app.get("/", include_in_schema=False)
@@ -133,6 +139,7 @@ def query(req: QueryRequest, pipeline: RagPipeline = Depends(get_pipeline)) -> Q
 
 @app.post("/ingest", response_model=IngestResponse)
 def ingest(
+    full: bool = False,
     pipeline: RagPipeline = Depends(get_pipeline),
     x_admin_key: str | None = Header(default=None),
 ) -> IngestResponse:
@@ -144,6 +151,6 @@ def ingest(
         # Never leave a cloud index rebuildable by anyone who finds the URL.
         raise HTTPException(status_code=403, detail="set ADMIN_API_KEY to enable /ingest on this backend")
     try:
-        return IngestResponse(chunks=pipeline.ingest())
+        return IngestResponse(**vars(pipeline.ingest(full=full)))
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

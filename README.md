@@ -123,6 +123,10 @@ It is optional so that the default install, the tests and CI stay download-free.
 Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_azure.ingest path\to\folder`.
 `sample_docs/` holds eight fictional documents so everything works out of the box.
 
+Run it again after editing the folder and only the new or changed files are chunked and embedded;
+files that are gone leave the index. Changing the chunking or embedding settings triggers a full
+rebuild on its own, and `--full` forces one.
+
 ### API
 
 | Endpoint | Purpose |
@@ -130,7 +134,7 @@ Put your own `.pdf`, `.md` or `.txt` files in a folder and run `python -m rag_az
 | `GET /` | A one-page web UI over `/query`: question, search mode, number of passages, optional API key (kept in the browser tab only) |
 | `GET /health` | Liveness, plus which providers are active |
 | `POST /query` | `{"question", "mode"?, "top_k"?}` returns the answer, the cited fragments, a `grounded` flag and the latency. Requires the `X-API-Key` header when `QUERY_API_KEY` is set, is refused on a cloud index without one, and answers `429` with `Retry-After` above `QUERY_RATE_LIMIT_PER_MINUTE` (default 60) |
-| `POST /ingest` | Rebuilds the index from `DOCS_DIR`, or from the blob container when one is configured. Requires the `X-Admin-Key` header when `ADMIN_API_KEY` is set, and is refused on a cloud index without one |
+| `POST /ingest` | Syncs the index with `DOCS_DIR`, or with the blob container when one is configured, and reports what was added, updated and removed. `?full=true` rebuilds it from scratch. Requires the `X-Admin-Key` header when `ADMIN_API_KEY` is set, and is refused on a cloud index without one |
 
 ### Using a real model
 
@@ -299,6 +303,10 @@ ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per questi
   Chunks never cross a PDF page, so a citation always points at one page.
 - **The index dimension follows the embedder.** The vector field is created at ingestion time with
   the length of the first embedding, so switching models needs no schema edit, only a re-ingest.
+- **The index is its own record of what was ingested.** Each file's content hash, plus a signature of
+  the chunking and embedding settings, is stored with its chunks, so there is no separate state to
+  lose. Embeddings are computed before old chunks are deleted, and on Azure AI Search the hash is
+  uploaded last, so an interrupted run is redone instead of passing for complete.
 - **No tokenizer, no numpy in the default install.** Chunk sizes use the 0.75 words-per-token
   rule of thumb. The image stays small and cold starts after scale-to-zero stay short.
 - **The semantic model is opt-in.** fastembed brings ONNX Runtime and a model download, so it
@@ -459,7 +467,10 @@ sample_docs/            fictional documents used by the demo and the evaluation
   question there. Azure AI Search's semantic ranker would move that work to the service; it is
   not used here. The container image does not ship the reranker.
 - Two paraphrases still miss first place with every configuration, reranker included.
-- One index, rebuilt in full on every ingestion. Incremental updates would need per-document deletes.
+- Incremental ingestion is tested against a fake of the Azure AI Search client, not a live service:
+  the measurements above predate it. While a changed file is being replaced, its chunks are briefly
+  missing from the index.
+- Files are identified by name, so two files with the same name in different subfolders are treated as one.
 - The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.
 
 ## License

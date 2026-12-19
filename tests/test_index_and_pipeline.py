@@ -90,7 +90,7 @@ def test_empty_index_returns_nothing():
 
 
 def test_ingest_cli_and_a_new_pipeline_share_the_index_file():
-    assert RagPipeline(Settings()).ingest(str(SAMPLE_DOCS)) > 20
+    assert RagPipeline(Settings()).ingest(str(SAMPLE_DOCS)).chunks > 20
     assert RagPipeline(Settings()).index.count() > 20
 
 

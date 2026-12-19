@@ -1,4 +1,5 @@
 """Ingest (load -> chunk -> embed -> index) and query (embed -> search -> answer with citations)."""
+import hashlib
 import re
 import tempfile
 import time
@@ -9,7 +10,7 @@ from .config import IDK, Settings
 from .embeddings import Embedder, make_embedder
 from .index import Hit, SearchIndex, make_index
 from .llm import Answerer, make_answerer
-from .load import load
+from .load import list_files, load
 from .rerank import Reranker, make_reranker
 
 
@@ -44,6 +45,17 @@ class Answer:
         return bool(cited) and cited <= set(range(1, len(self.hits) + 1))
 
 
+@dataclass
+class IngestReport:
+    chunks: int  # chunks in the index afterwards
+    added: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    unchanged: int = 0
+    no_text: list[str] = field(default_factory=list)  # nothing to index, e.g. a scanned PDF
+    rebuilt: bool = False  # True when the whole index was rebuilt instead of patched
+
+
 class RagPipeline:
     def __init__(
         self,
@@ -66,26 +78,77 @@ class RagPipeline:
             self._answerer = make_answerer(self.settings)
         return self._answerer
 
-    def ingest(self, folder: str | None = None) -> int:
-        """Rebuild the index from a folder, or from the blob container if one is configured."""
+    def ingest(self, folder: str | None = None, full: bool = False) -> IngestReport:
+        """Bring the index in line with a folder, or with the blob container if one is configured.
+
+        Only files whose content changed are chunked and embedded again; files that are gone
+        are removed. full=True rebuilds everything, which also happens on its own when the
+        chunking or embedding settings changed since the index was built.
+        """
         s = self.settings
         if folder is None and s.docs_storage_account_url:
             from .blob import download_container
 
             with tempfile.TemporaryDirectory() as tmp:
                 download_container(s.docs_storage_account_url, s.docs_container, tmp)
-                return self._ingest_folder(tmp)
-        return self._ingest_folder(folder or s.docs_dir)
+                return self._ingest_folder(tmp, full)
+        return self._ingest_folder(folder or s.docs_dir, full)
 
-    def _ingest_folder(self, folder: str) -> int:
+    def index_signature(self) -> str:
+        """Changes whenever a setting that shapes the stored chunks or vectors changes."""
         s = self.settings
-        chunks = chunk(load(folder), s.chunk_size, s.chunk_overlap)
-        if not chunks:
+        model = {
+            "local": "hash-v1",
+            "fastembed": s.fastembed_model,
+            "azure_openai": s.azure_openai_embedding_deployment,
+            "openrouter": s.openrouter_embedding_model,
+        }[s.embedding_provider]
+        raw = f"{s.chunk_size}|{s.chunk_overlap}|{s.embedding_provider}|{model}"
+        return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+    def _ingest_folder(self, folder: str, full: bool) -> IngestReport:
+        s = self.settings
+        sig = self.index_signature()
+        # Files are identified by name, so same-named files in different subfolders share a digest.
+        digests = {}
+        for p in list_files(folder):
+            digests.setdefault(p.name, hashlib.sha256()).update(hashlib.sha256(p.read_bytes()).digest())
+        if not digests:
             raise ValueError(f"no .pdf, .md or .txt content found in {folder}")
-        vecs = self.embedder.embed([c.text for c in chunks])
-        self.index.reset(len(vecs[0]))
-        self.index.add(chunks, vecs)
-        return len(chunks)
+        current = {name: f"{sig}:{h.hexdigest()[:16]}" for name, h in digests.items()}
+        stored = {} if full else self.index.fingerprints()
+        marks = [fp for fp in stored.values() if fp]
+        if not marks or any(not fp.startswith(f"{sig}:") for fp in marks):
+            chunks = chunk(load(folder), s.chunk_size, s.chunk_overlap)
+            if not chunks:
+                raise ValueError(f"no .pdf, .md or .txt content found in {folder}")
+            vecs = self.embedder.embed([c.text for c in chunks])
+            self.index.reset(len(vecs[0]))
+            self.index.add(chunks, vecs, current)
+            with_text = {c.source for c in chunks}
+            return IngestReport(
+                self.index.count(), added=sorted(with_text), no_text=sorted(set(current) - with_text), rebuilt=True
+            )
+
+        removed = sorted(set(stored) - set(current))
+        changed = {name for name, fp in current.items() if stored.get(name) != fp}
+        chunks = chunk(load(folder, only=changed), s.chunk_size, s.chunk_overlap) if changed else []
+        # Embed before deleting anything: if the embedding call fails, the old chunks stay.
+        vecs = self.embedder.embed([c.text for c in chunks]) if chunks else []
+        with_text = {c.source for c in chunks}
+        updated = sorted(changed & set(stored))
+        if removed or updated:
+            self.index.delete_sources(removed + updated)
+        if chunks:
+            self.index.add(chunks, vecs, current)
+        return IngestReport(
+            self.index.count(),
+            added=sorted(with_text - set(stored)),
+            updated=updated,
+            removed=removed,
+            unchanged=len(current) - len(changed),
+            no_text=sorted(changed - with_text),
+        )
 
     def retrieve(self, question: str, mode: str | None = None, top_k: int | None = None) -> list[Hit]:
         mode = mode or self.settings.search_mode

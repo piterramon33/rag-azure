@@ -28,6 +28,7 @@ class MemoryIndex:
         self._dim = 0
         self._chunks: list[Chunk] = []
         self._vecs: list[list[float]] = []
+        self._fps: list[str | None] = []
         self._tf: list[Counter] = []
         self._df: Counter = Counter()
         self._total_len = 0
@@ -38,29 +39,43 @@ class MemoryIndex:
 
     def reset(self, dim: int) -> None:
         self._dim = dim
-        self._chunks, self._vecs, self._tf = [], [], []
+        self._chunks, self._vecs, self._tf, self._fps = [], [], [], []
         self._df = Counter()
         self._total_len = 0
         self._save()
 
-    def add(self, chunks: list[Chunk], vecs: list[list[float]]) -> None:
+    def add(self, chunks: list[Chunk], vecs: list[list[float]], fingerprints: dict[str, str] | None = None) -> None:
         if len(chunks) != len(vecs):
             raise ValueError("chunks and vecs must have the same length")
         for c, v in zip(chunks, vecs):
             if len(v) != self._dim:
                 raise ValueError(f"expected vectors of dimension {self._dim}, got {len(v)}")
-            self._index_one(c, v)
+            self._index_one(c, v, (fingerprints or {}).get(c.source))
+        self._save()
+
+    def fingerprints(self) -> dict[str, str]:
+        return {c.source: fp or "" for c, fp in zip(self._chunks, self._fps)}
+
+    def delete_sources(self, sources: list[str]) -> None:
+        drop = set(sources)
+        kept = [(c, v, fp) for c, v, fp in zip(self._chunks, self._vecs, self._fps) if c.source not in drop]
+        self._chunks, self._vecs, self._tf, self._fps = [], [], [], []
+        self._df = Counter()
+        self._total_len = 0
+        for c, v, fp in kept:
+            self._index_one(c, v, fp)
         self._save()
 
     def count(self) -> int:
         return len(self._chunks)
 
-    def _index_one(self, c: Chunk, v: list[float]) -> None:
+    def _index_one(self, c: Chunk, v: list[float], fingerprint: str | None = None) -> None:
         norm = math.sqrt(sum(x * x for x in v)) or 1.0
         tf = Counter(tokenize(c.text))
         self._chunks.append(c)
         self._vecs.append([x / norm for x in v])
         self._tf.append(tf)
+        self._fps.append(fingerprint)
         self._df.update(tf.keys())
         self._total_len += sum(tf.values())
 
@@ -71,8 +86,8 @@ class MemoryIndex:
         data = {
             "dim": self._dim,
             "chunks": [
-                {"text": c.text, "source": c.source, "page": c.page, "n": c.n, "vec": v}
-                for c, v in zip(self._chunks, self._vecs)
+                {"text": c.text, "source": c.source, "page": c.page, "n": c.n, "vec": v, "fingerprint": fp}
+                for c, v, fp in zip(self._chunks, self._vecs, self._fps)
             ],
         }
         self._path.write_text(json.dumps(data), encoding="utf-8")
@@ -81,7 +96,8 @@ class MemoryIndex:
         data = json.loads(self._path.read_text(encoding="utf-8"))
         self._dim = data["dim"]
         for row in data["chunks"]:
-            self._index_one(Chunk(row["text"], row["source"], row["page"], row["n"]), row["vec"])
+            chunk = Chunk(row["text"], row["source"], row["page"], row["n"])
+            self._index_one(chunk, row["vec"], row.get("fingerprint"))
 
     # -- ranking ---------------------------------------------------------
 

@@ -17,7 +17,17 @@ class SearchIndex(Protocol):
     def reset(self, dim: int) -> None:
         """Drop everything and get ready for vectors of this dimension."""
 
-    def add(self, chunks: list[Chunk], vecs: list[list[float]]) -> None: ...
+    def add(self, chunks: list[Chunk], vecs: list[list[float]], fingerprints: dict[str, str] | None = None) -> None:
+        """fingerprints maps a source file name to the fingerprint stored with its chunks."""
+
+    def fingerprints(self) -> dict[str, str]:
+        """Source file name -> stored fingerprint, "" for a file whose upload never finished.
+
+        Empty when the index is missing or predates fingerprints.
+        """
+
+    def delete_sources(self, sources: list[str]) -> None:
+        """Remove every chunk of these source files."""
 
     def count(self) -> int: ...
 

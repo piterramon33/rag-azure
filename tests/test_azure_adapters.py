@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("azure.search.documents")
 
-from azure.core.exceptions import ResourceNotFoundError  # noqa: E402
+from azure.core.exceptions import HttpResponseError, ResourceNotFoundError  # noqa: E402
 
 from rag_azure.blob import download_container, upload_folder  # noqa: E402
 from rag_azure.chunk import Chunk  # noqa: E402
@@ -83,7 +83,8 @@ def test_add_uploads_documents_with_safe_keys():
     assert all(re.fullmatch(r"[A-Za-z0-9_\-=]+", d["id"]) for d in batch)
     assert batch[0]["id"] == doc_key(chunks[0]) != batch[1]["id"]
     assert batch[0] | {"id": ""} == {
-        "id": "", "content": "text one", "source": "cold chain handbook.pdf", "page": 2, "n": 0, "vector": [0.1, 0.2]
+        "id": "", "content": "text one", "source": "cold chain handbook.pdf", "page": 2, "n": 0, "fingerprint": None,
+        "vector": [0.1, 0.2],
     }
     assert batch[1]["page"] == 0  # Int32 field: "no page" is stored as 0
     assert ix.count() == 2
@@ -159,3 +160,75 @@ def test_blob_upload_sends_only_documents(tmp_path):
     container = FakeContainer()
     assert upload_folder("https://x", "docs", str(tmp_path), client=container) == 1
     assert container.blobs == {"a.md": b"a"}
+
+
+class StatefulSearchClient:
+    """Keeps uploaded documents and honours the select/filter calls the adapter makes."""
+
+    def __init__(self, search_status=None, fail_upload_at=None):
+        self.docs, self.filters = {}, []
+        self.search_status, self.fail_upload_at, self.uploads = search_status, fail_upload_at, 0
+
+    def upload_documents(self, documents):
+        self.uploads += 1
+        if self.uploads == self.fail_upload_at:
+            raise ConnectionError("connection lost")
+        self.docs.update({d["id"]: d for d in documents})
+        return [type("R", (), {"key": d["id"], "succeeded": True}) for d in documents]
+
+    def delete_documents(self, documents):
+        for d in documents:
+            del self.docs[d["id"]]
+        return [type("R", (), {"key": d["id"], "succeeded": True}) for d in documents]
+
+    def get_document_count(self):
+        return len(self.docs)
+
+    def search(self, search_text=None, filter=None, select=None):
+        if self.search_status:
+            error = HttpResponseError("search failed")
+            error.status_code = self.search_status
+            raise error
+        self.filters.append(filter)
+        rows = list(self.docs.values())
+        if filter:
+            wanted = re.fullmatch(r"source eq '(.*)'", filter).group(1).replace("''", "'")
+            rows = [d for d in rows if d["source"] == wanted]
+        return [{k: d[k] for k in select} for d in rows]
+
+
+NOTES = "O'Brien notes.md"
+THREE = [Chunk("a", NOTES, None, 0), Chunk("b", NOTES, None, 1), Chunk("c", "x.md", None, 0)]
+PRINTS = {NOTES: "sig:1", "x.md": "sig:2"}
+
+
+def test_fingerprints_and_delete_sources_round_trip():
+    sc = StatefulSearchClient()
+    ix = make(search_client=sc)
+    ix.add(THREE, [[0.1], [0.2], [0.3]], PRINTS)
+    assert ix.fingerprints() == PRINTS
+    ix.delete_sources([NOTES])
+    assert "source eq 'O''Brien notes.md'" in sc.filters  # quote escaped as an OData literal
+    assert ix.count() == 1 and ix.fingerprints() == {"x.md": "sig:2"}
+
+
+def test_an_interrupted_upload_leaves_the_file_unmarked():
+    ix = make(search_client=StatefulSearchClient(fail_upload_at=2))
+    with pytest.raises(ConnectionError):
+        ix.add(THREE, [[0.1], [0.2], [0.3]], PRINTS)
+    assert ix.count() == 1 and ix.fingerprints() == {NOTES: ""}
+
+
+@pytest.mark.parametrize("status", [400, 404])
+def test_a_missing_or_older_index_reports_no_fingerprints(status):
+    assert make(search_client=StatefulSearchClient(search_status=status)).fingerprints() == {}
+
+
+@pytest.mark.parametrize("status", [403, 503])
+def test_other_service_errors_do_not_look_like_an_empty_index(status):
+    with pytest.raises(HttpResponseError):
+        make(search_client=StatefulSearchClient(search_status=status)).fingerprints()
+
+
+def test_index_schema_stores_the_fingerprint():
+    assert "fingerprint" in {f.name for f in build_index("rag-chunks", 8).fields}

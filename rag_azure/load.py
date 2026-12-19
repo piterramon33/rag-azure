@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TEXT_EXTS = {".txt", ".md"}
+EXTS = TEXT_EXTS | {".pdf"}
 
 
 @dataclass
@@ -15,12 +16,20 @@ class Page:
     page: int | None  # 1-based page for PDFs, None for plain text files
 
 
-def load(folder: str | Path) -> list[Page]:
+def list_files(folder: str | Path) -> list[Path]:
+    """The supported files under a folder, sorted. Sources are identified by file name."""
     folder = Path(folder)
     if not folder.is_dir():
         raise FileNotFoundError(f"{folder} is not a folder")
+    return [p for p in sorted(folder.rglob("*")) if p.is_file() and p.suffix.lower() in EXTS]
+
+
+def load(folder: str | Path, only: set[str] | None = None) -> list[Page]:
+    """All pages under a folder, or only those of the files named in `only`."""
     pages: list[Page] = []
-    for path in sorted(folder.rglob("*")):
+    for path in list_files(folder):
+        if only is not None and path.name not in only:
+            continue
         ext = path.suffix.lower()
         if ext == ".pdf":
             from pypdf import PdfReader

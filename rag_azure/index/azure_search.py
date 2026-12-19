@@ -43,6 +43,7 @@ def build_index(name: str, dim: int):
         SimpleField(name="source", type=SearchFieldDataType.String, filterable=True),
         SimpleField(name="page", type=SearchFieldDataType.Int32, filterable=True),
         SimpleField(name="n", type=SearchFieldDataType.Int32),
+        SimpleField(name="fingerprint", type=SearchFieldDataType.String),
         SearchField(
             name=VECTOR_FIELD,
             type=SearchFieldDataType.Collection(SearchFieldDataType.Single),
@@ -83,7 +84,7 @@ class AzureSearchIndex:
             pass
         self._index_client.create_index(build_index(self._name, dim))
 
-    def add(self, chunks: list[Chunk], vecs: list[list[float]]) -> None:
+    def add(self, chunks: list[Chunk], vecs: list[list[float]], fingerprints: dict[str, str] | None = None) -> None:
         docs = [
             {
                 "id": doc_key(c),
@@ -91,15 +92,52 @@ class AzureSearchIndex:
                 "source": c.source,
                 "page": c.page or 0,
                 "n": c.n,
+                "fingerprint": None,
                 VECTOR_FIELD: v,
             }
             for c, v in zip(chunks, vecs)
         ]
+        # One chunk per file carries the fingerprint and goes up after all the others, so an
+        # upload that dies halfway leaves the file unmarked and the next ingestion redoes it.
+        last = {d["source"]: d for d in docs}
+        for source, d in last.items():
+            d["fingerprint"] = (fingerprints or {}).get(source)
+        marked = {d["id"] for d in last.values()}
+        self._upload([d for d in docs if d["id"] not in marked])
+        self._upload(list(last.values()))
+
+    def _upload(self, docs: list[dict]) -> None:
         for i in range(0, len(docs), UPLOAD_BATCH):
             results = self._search_client.upload_documents(documents=docs[i : i + UPLOAD_BATCH])
             failed = [r.key for r in results if not r.succeeded]
             if failed:
                 raise RuntimeError(f"Azure AI Search rejected {len(failed)} documents, first key: {failed[0]}")
+
+    def fingerprints(self) -> dict[str, str]:
+        from azure.core.exceptions import HttpResponseError
+
+        found: dict[str, str] = {}
+        try:
+            for r in self._search_client.search(search_text="*", select=["source", "fingerprint"]):
+                found[r["source"]] = r.get("fingerprint") or found.get(r["source"], "")
+        except HttpResponseError as e:
+            # 404: no index yet. 400: built before the fingerprint field existed. Either way the
+            # caller rebuilds. Anything else (auth, throttling) must not trigger a rebuild.
+            if e.status_code in (400, 404):
+                return {}
+            raise
+        return found
+
+    def delete_sources(self, sources: list[str]) -> None:
+        for source in sources:
+            quoted = source.replace("'", "''")  # OData string literal
+            rows = self._search_client.search(search_text="*", filter=f"source eq '{quoted}'", select=["id"])
+            keys = [{"id": r["id"]} for r in rows]
+            for i in range(0, len(keys), UPLOAD_BATCH):
+                results = self._search_client.delete_documents(documents=keys[i : i + UPLOAD_BATCH])
+                failed = [r.key for r in results if not r.succeeded]
+                if failed:
+                    raise RuntimeError(f"Azure AI Search kept {len(failed)} documents of {source}")
 
     def count(self) -> int:
         return self._search_client.get_document_count()
