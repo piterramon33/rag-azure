@@ -36,6 +36,8 @@ jobs:
         run: pytest -q
       - name: Retrieval evaluation (local mode)
         run: python eval/run_eval.py --repeats 3
+      - name: Answer and refusal evaluation (local mode)
+        run: python eval/run_answer_eval.py
 
   infra:
     name: Bicep, PowerShell and Docker

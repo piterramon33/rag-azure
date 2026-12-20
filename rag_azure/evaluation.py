@@ -3,6 +3,10 @@
 A question counts as a hit at k when one of the top-k chunks comes from the
 gold `source` file and contains the gold `match` regex. No LLM is involved, so
 the numbers isolate the retriever, which is the part the search mode changes.
+
+The answer evaluation goes one step further and runs the whole pipeline: does it
+answer the questions the documents can answer, citing the right passage, and say
+"I don't know" to the ones they cannot?
 """
 import json
 import re
@@ -12,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .index import Hit
-from .pipeline import RagPipeline
+from .pipeline import Answer, RagPipeline
 
 KS = (1, 3, 5)
 START, END = "<!-- eval:start -->", "<!-- eval:end -->"
@@ -96,11 +100,88 @@ def to_markdown(rows: list[tuple[str, ModeResult]], title: str) -> str:
     return "\n".join(lines)
 
 
-def write_into_readme(readme: str | Path, table: str) -> None:
+def write_into_readme(readme: str | Path, table: str, start: str = START, end: str = END) -> None:
     path = Path(readme)
     text = path.read_text(encoding="utf-8")
-    if START not in text or END not in text:
-        raise ValueError(f"{path} has no {START} ... {END} block")
-    head, rest = text.split(START, 1)
-    _, tail = rest.split(END, 1)
-    path.write_text(f"{head}{START}\n{table}\n{END}{tail}", encoding="utf-8")
+    if start not in text or end not in text:
+        raise ValueError(f"{path} has no {start} ... {end} block")
+    head, rest = text.split(start, 1)
+    _, tail = rest.split(end, 1)
+    path.write_text(f"{head}{start}\n{table}\n{end}{tail}", encoding="utf-8")
+
+
+# -- answers: right answer, wrong answer or refusal ------------------------------
+
+
+@dataclass
+class Unanswerable:
+    question: str
+    kind: str  # "near miss": the topic is in the documents, the fact is not; or "off topic"
+    why: str
+
+
+def load_unanswerable(path: str | Path) -> list[Unanswerable]:
+    with open(path, encoding="utf-8") as f:
+        return [Unanswerable(**json.loads(line)) for line in f if line.strip()]
+
+
+def judge(case: Case, answer: Answer) -> str:
+    """'correct' when the answer cites the gold passage, 'refused', or 'unsupported'.
+
+    'unsupported' is an answer whose citations do not include the passage that holds
+    the fact: wrong, or right for a reason the citations do not show.
+    """
+    if answer.refused:
+        return "refused"
+    pattern = re.compile(case.match, re.I)
+    for c in answer.citations:
+        if c.source == case.source and pattern.search(re.sub(r"\s+", " ", c.text)):
+            return "correct"
+    return "unsupported"
+
+
+@dataclass
+class AnswerResult:
+    answerable: dict[str, int]  # correct / unsupported / refused counts
+    unanswerable_refused: dict[str, tuple[int, int]]  # kind -> (refused, total)
+    false_answers: list[tuple[str, str]]  # (question, answer) for unanswerable questions it answered
+    not_correct: list[tuple[str, str, str]]  # (verdict, question, answer) for answerable ones
+
+
+def evaluate_answers(
+    pipeline: RagPipeline, answerable: list[Case], unanswerable: list[Unanswerable], mode: str
+) -> AnswerResult:
+    counts = {"correct": 0, "unsupported": 0, "refused": 0}
+    not_correct = []
+    for case in answerable:
+        answer = pipeline.query(case.question, mode=mode)
+        verdict = judge(case, answer)
+        counts[verdict] += 1
+        if verdict != "correct":
+            not_correct.append((verdict, case.question, answer.text))
+    refused: dict[str, tuple[int, int]] = {}
+    false_answers = []
+    for u in unanswerable:
+        answer = pipeline.query(u.question, mode=mode)
+        done, total = refused.get(u.kind, (0, 0))
+        refused[u.kind] = (done + answer.refused, total + 1)
+        if not answer.refused:
+            false_answers.append((u.question, answer.text))
+    return AnswerResult(counts, refused, false_answers, not_correct)
+
+
+def answers_to_markdown(rows: list[tuple[str, str, AnswerResult]]) -> str:
+    """One row per (answerer, search mode, result)."""
+    lines = [
+        "| Answerer | Search mode | Answered correctly | Wrong passage cited | Refused by mistake "
+        "| Near misses refused | Off-topic refused |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for label, mode, r in rows:
+        n = sum(r.answerable.values())
+        cells = [f"{r.answerable[k]}/{n}" for k in ("correct", "unsupported", "refused")]
+        for kind in ("near miss", "off topic"):
+            done, total = r.unanswerable_refused.get(kind, (0, 0))
+            cells.append(f"{done}/{total}")
+        lines.append(f"| {label} | {MODE_LABELS.get(mode, mode)} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)

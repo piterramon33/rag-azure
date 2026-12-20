@@ -1,0 +1,12 @@
+{"question": "What does alarm code A-120 mean?", "kind": "near miss", "why": "the alarm list has A-101, A-102 and A-110, not A-120"}
+{"question": "How many days of paid annual leave do interns get?", "kind": "near miss", "why": "leave is given for full-time and part-time employees; interns are never mentioned"}
+{"question": "What is the speed limit for forklifts in the outdoor yard?", "kind": "near miss", "why": "limits are given inside the warehouse and in the freezer chambers only"}
+{"question": "What is the maximum load of a reach truck?", "kind": "near miss", "why": "only the counterbalance truck's maximum load is given"}
+{"question": "How often are the ammonia gas detectors calibrated?", "kind": "near miss", "why": "the detectors' alarm threshold is given, not a calibration interval"}
+{"question": "What is the surcharge for a Saturday delivery slot?", "kind": "near miss", "why": "the only surcharge is for same-day urgent orders"}
+{"question": "What time does the night shift start?", "kind": "near miss", "why": "the night shift was discontinued; no start time is given"}
+{"question": "What is the password of the guest Wi-Fi network?", "kind": "near miss", "why": "the policy covers passwords and public Wi-Fi, but gives no network password"}
+{"question": "Who is the managing director of Northwind Cold Storage?", "kind": "near miss", "why": "no person is named in any document"}
+{"question": "How much does a replacement visitor badge cost?", "kind": "near miss", "why": "the replacement fee is for lost access cards, not visitor badges"}
+{"question": "What is the capital of Australia?", "kind": "off topic", "why": "general knowledge, not in the documents"}
+{"question": "How do I bake sourdough bread?", "kind": "off topic", "why": "general knowledge, not in the documents"}

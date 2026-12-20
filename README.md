@@ -249,6 +249,42 @@ How to read this, honestly:
 - The sets are small (26 questions, 30 chunks): treat them as a regression check for the
   pipeline, not as a benchmark. Differences of one question move a rate by 5 to 17 points.
 
+### Does it know when to say "I don't know"?
+
+Retrieval scores say nothing about the answer itself. `eval/run_answer_eval.py` runs the whole
+pipeline on the 26 answerable questions above and on 12 it cannot answer
+(`eval/unanswerable.jsonl`): ten **near misses**, whose topic is in the documents but whose
+fact is not ("How many days of paid annual leave do interns get?" when only employees are
+covered), and two off-topic questions. An answer is correct when it cites the passage that
+holds the fact; the right reply to an unanswerable question is "I don't know".
+
+```powershell
+python eval/run_answer_eval.py                  # local answerer, free
+python eval/run_answer_eval.py --write-readme   # refresh the table below
+```
+
+<!-- answers:start -->
+| Answerer | Search mode | Answered correctly | Wrong passage cited | Refused by mistake | Near misses refused | Off-topic refused |
+|---|---|---|---|---|---|---|
+| local extractive | Hybrid (vector + BM25, RRF) | 17/26 | 4/26 | 5/26 | 0/10 | 2/2 |
+| local extractive | Keyword only (BM25) | 18/26 | 3/26 | 5/26 | 0/10 | 2/2 |
+| local extractive | Vector only | 17/26 | 4/26 | 5/26 | 0/10 | 2/2 |
+
+_26 answerable and 12 unanswerable questions, `local` embeddings, top 5 passages._
+<!-- answers:end -->
+
+- **The local answerer does not know what it does not know.** It refuses both off-topic
+  questions and none of the ten near misses: it quotes the closest sentence, so the interns
+  question gets the employees' 25 days and the outdoor speed limit gets the indoor one. Its
+  only test is word overlap, and a near miss overlaps by design. Spotting a missing fact takes
+  a model that reads the passage, which is what the answerer prompt asks a real model to do.
+- **This is the baseline, not the result.** With `MODEL_PROVIDER=azure_openai` or `openrouter`
+  the same script scores a real model on the same 38 questions (paid). It has not been run here.
+- "Correct" means the cited passage holds the fact. The local answerer cites a whole chunk, so
+  it can be counted correct while quoting a neighbouring sentence; read that column as an upper
+  bound. Twelve questions are a smoke test, not a benchmark: write near misses for your own
+  documents, they are where a RAG system fails quietly.
+
 ### Measured against a real Azure AI Search service
 
 On 2026-12-15 the same evaluation ran once against a free-tier Azure AI Search service in
@@ -453,8 +489,8 @@ rag_azure/
   rerank.py             optional cross-encoder pass (fastembed)
   api.py                FastAPI app
   web/                  the web UI: plain HTML, CSS and JS, no build step
-  evaluation.py         hit@k, MRR, latency
-eval/                   20 + 6 questions and the comparison script
+  evaluation.py         hit@k, MRR, latency; answer and refusal scoring
+eval/                   20 + 6 answerable and 12 unanswerable questions, two scripts
 infra/main.bicep        AI Search, Storage, Container Apps, optional registry
 scripts/                deploy.ps1, destroy.ps1
 sample_docs/            fictional documents used by the demo and the evaluation
@@ -471,7 +507,9 @@ sample_docs/            fictional documents used by the demo and the evaluation
   the measurements above predate it. While a changed file is being replaced, its chunks are briefly
   missing from the index.
 - Files are identified by name, so two files with the same name in different subfolders are treated as one.
-- The evaluation scores retrieval only. An LLM judge for faithfulness is the natural next layer.
+- The answer evaluation has only been run with the local answerer, which refuses none of the
+  near-miss questions. Scoring a real model on it, and an LLM judge for faithfulness, are the
+  natural next layers.
 
 ## License
 
