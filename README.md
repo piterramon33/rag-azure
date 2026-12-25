@@ -10,8 +10,8 @@ same loading and chunking code, but the index, the model provider and the hostin
 now swappable, and there is a **local mode that needs no account and costs nothing**.
 
 <p align="center">
-  <img src="docs/ui.jpg" width="640"
-       alt="The web UI: a question about alarm code D-315, a grounded answer with citation [1], and the cited passage from alarm_codes.md with the quoted sentence highlighted">
+  <img src="docs/ui-demo.gif" width="640"
+       alt="The web UI in local mode: typing 'What is form QF-17 used for?', a grounded answer with citation [1], and clicking the citation highlights the quoted sentence in forklift_safety.md">
 </p>
 
 And through the API:
