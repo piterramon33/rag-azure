@@ -46,6 +46,9 @@ def main() -> None:
     unanswerable = load_unanswerable(ROOT / "eval" / "unanswerable.jsonl")
 
     label = ANSWERERS.get(settings.model_provider, settings.model_provider)
+    if settings.model_provider == "openrouter" and "openrouter.ai" not in settings.openrouter_base_url:
+        # Same client pointed at another OpenAI-compatible server, such as Ollama.
+        label = f"`{settings.openrouter_chat_model}` (OpenAI-compatible endpoint)"
     rows = []
     for mode in args.modes.split(","):
         r = evaluate_answers(pipeline, answerable, unanswerable, mode)

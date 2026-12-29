@@ -269,6 +269,7 @@ python eval/run_answer_eval.py --write-readme   # refresh the table below
 | local extractive | Hybrid (vector + BM25, RRF) | 17/26 | 4/26 | 5/26 | 0/10 | 2/2 |
 | local extractive | Keyword only (BM25) | 18/26 | 3/26 | 5/26 | 0/10 | 2/2 |
 | local extractive | Vector only | 17/26 | 4/26 | 5/26 | 0/10 | 2/2 |
+| `qwen2.5:3b` via Ollama | Hybrid (vector + BM25, RRF) | 15/26 | 8/26 | 3/26 | 9/10 | 2/2 |
 
 _26 answerable and 12 unanswerable questions, `local` embeddings, top 5 passages._
 <!-- answers:end -->
@@ -278,8 +279,21 @@ _26 answerable and 12 unanswerable questions, `local` embeddings, top 5 passages
   question gets the employees' 25 days and the outdoor speed limit gets the indoor one. Its
   only test is word overlap, and a near miss overlaps by design. Spotting a missing fact takes
   a model that reads the passage, which is what the answerer prompt asks a real model to do.
-- **This is the baseline, not the result.** With `MODEL_PROVIDER=azure_openai` or `openrouter`
-  the same script scores a real model on the same 38 questions (paid). It has not been run here.
+- **A real model, even a small one, mostly does.** On 2026-12-28 the same script ran
+  `qwen2.5:3b` (3B parameters, about 1.9 GB) on a laptop CPU through Ollama, which serves an
+  OpenAI-compatible API, so the OpenRouter client only needed a different base URL. It refused
+  9 of the 10 near misses; the one it answered swapped facts (asked how often the ammonia
+  detectors are calibrated, it gave the monthly thermometer calibration). It refused 3
+  answerable questions by mistake, against 5 for the local answerer.
+- **Its weak spot is citing, not reading.** Most of its 8 "wrong passage" answers state the
+  right fact (one hour, 7 degrees, 12 euros, 14:00, 600 euros) but cite another passage or none,
+  so the script cannot credit them. A small model numbers its sources loosely; this column is
+  where a larger model should gain most. Hybrid mode only, one run, about 30 minutes on CPU.
+- To repeat it: install [Ollama](https://ollama.com), run `ollama pull qwen2.5:3b`, then set
+  `MODEL_PROVIDER=openrouter`, `OPENROUTER_BASE_URL=http://localhost:11434/v1`,
+  `OPENROUTER_CHAT_MODEL=qwen2.5:3b` and any non-empty `OPENROUTER_API_KEY`, and run
+  `python eval/run_answer_eval.py --modes hybrid`. The same script with `azure_openai` or the
+  real OpenRouter scores a hosted model (paid); that has not been run here.
 - "Correct" means the cited passage holds the fact. The local answerer cites a whole chunk, so
   it can be counted correct while quoting a neighbouring sentence; read that column as an upper
   bound. Twelve questions are a smoke test, not a benchmark: write near misses for your own
