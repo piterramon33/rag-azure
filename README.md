@@ -375,6 +375,20 @@ ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per questi
   calls with a wrong key never use up the budget. The counter lives in memory, which is exact
   because the template runs at most one replica.
 
+## Public demo on Hugging Face Spaces
+
+`demo/space/` holds a Docker Space that runs the project in local mode: fastembed embeddings,
+hybrid search and the extractive answerer, with no Azure service and no paid API. The index is
+built into the image, queries are capped at 20 per minute across all visitors, and `POST /ingest`
+stays closed because each start picks a random admin key.
+
+```bash
+HF_TOKEN=<token with write access> HF_SPACE=<user>/rag-azure-demo python scripts/publish_space.py
+```
+
+The script creates the Space if needed and uploads only `pyproject.toml`, `rag_azure/`,
+`sample_docs/` and the two files in `demo/space/`. Hugging Face builds the image in a few minutes.
+
 ## Deploy to Azure
 
 Requires the [Azure CLI](https://aka.ms/installazurecliwindows) and `az login`. The scripts are
@@ -506,13 +520,14 @@ rag_azure/
   evaluation.py         hit@k, MRR, latency; answer and refusal scoring
 eval/                   20 + 6 answerable and 12 unanswerable questions, two scripts
 infra/main.bicep        AI Search, Storage, Container Apps, optional registry
-scripts/                deploy.ps1, destroy.ps1
+scripts/                deploy.ps1, destroy.ps1, publish_space.py
+demo/space/             Dockerfile and README of the Hugging Face Space
 sample_docs/            fictional documents used by the demo and the evaluation
 ```
 
 ## Limitations and next steps
 
-- The default local embedder is lexical; the semantic one (fastembed) is opt-in and not in the container image.
+- The default local embedder is lexical; the semantic one (fastembed) is opt-in and not in the Azure container image (the Space demo uses it).
 - The reranker is local and runs on the CPU of whatever serves the API, so it adds seconds per
   question there. Azure AI Search's semantic ranker would move that work to the service; it is
   not used here. The container image does not ship the reranker.
