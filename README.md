@@ -324,6 +324,8 @@ ran from the laptop with `SEARCH_BACKEND=azure_search`; 10 timed runs per questi
   grounded, cited answer with it. The Container Apps part of the deployment was not tested:
   the subscription used had its only Container Apps environment taken (see "Deploy to Azure").
 
+A write-up of what the answer evaluation found, in Spanish: [docs/caso-de-estudio.md](docs/caso-de-estudio.md).
+
 ## Design decisions
 
 - **Provider and index are separate settings.** "Which model" and "where the index lives" vary
