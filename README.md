@@ -385,7 +385,7 @@ built into the image, queries are capped at 20 per minute across all visitors, a
 stays closed because each start picks a random admin key.
 
 ```bash
-HF_TOKEN=<token with write access> HF_SPACE=<user>/rag-azure-demo python scripts/publish_space.py
+HF_TOKEN=<token with write access> HF_SPACE=rag-azure-demo python scripts/publish_space.py
 ```
 
 The script creates the Space if needed and uploads only `pyproject.toml`, `rag_azure/`,

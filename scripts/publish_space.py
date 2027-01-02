@@ -1,7 +1,7 @@
 """Publish the local-mode demo to a Hugging Face Space.
 
 Needs a Hugging Face token with write access in HF_TOKEN, and the Space id in HF_SPACE
-(for example "your-user/rag-azure-demo"). The Space is created if it does not exist.
+(for example "rag-azure-demo"; the account name is added if missing). The Space is created if it does not exist.
 
     HF_TOKEN=... HF_SPACE=your-user/rag-azure-demo python scripts/publish_space.py
 
@@ -39,7 +39,12 @@ def main() -> int:
     from huggingface_hub import HfApi
 
     api = HfApi(token=token)
-    api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+    user = api.whoami()["name"]
+    if "/" not in space:
+        space = f"{user}/{space}"
+    api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
+    # Some accounts create new repos as private: a demo has to be public.
+    api.update_repo_settings(space, repo_type="space", private=False)
     with tempfile.TemporaryDirectory() as tmp:
         stage(Path(tmp))
         api.upload_folder(
@@ -49,7 +54,8 @@ def main() -> int:
             commit_message="Publish the rag-azure local-mode demo",
             delete_patterns=["rag_azure/**", "sample_docs/**"],
         )
-    print(f"Published. The Space builds in a few minutes: https://huggingface.co/spaces/{space}")
+    print(f"Published as {user}, public. The Space builds in a few minutes:")
+    print(f"https://huggingface.co/spaces/{space}")
     return 0
 
 
